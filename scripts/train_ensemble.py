@@ -186,8 +186,9 @@ def _compute_shap_details(
     customer_ids: pd.Series,
     model_type: str = "lightgbm",
     top_k: int = 3,
+    y_eval: pd.Series | None = None,
 ) -> tuple[pd.DataFrame, dict[str, list[dict]], str]:
-    """Global SHAP importance + per-customer top-k reasons on the holdout set."""
+    """Global SHAP importance + per-customer top-k reasons."""
     try:
         import shap
 
@@ -233,16 +234,20 @@ def _compute_shap_details(
         return importance.reset_index(drop=True), explanations, "shap"
     except Exception as exc:  # noqa: BLE001 - SHAP is optional on new Python versions
         logger.warning("SHAP failed; falling back to permutation importance: %s", exc)
+        if y_eval is None:
+            empty = pd.DataFrame(columns=["feature", "mean_abs_shap"])
+            return empty, {}, "unavailable"
         from sklearn.inspection import permutation_importance
 
         pre = pipeline.named_steps["pre"]
         clf = pipeline.named_steps["clf"]
         x_t = pre.transform(x_holdout)
-        # Permutation importance is computed on transformed columns; keep names.
         feature_names = [_clean_feature_name(n) for n in pre.get_feature_names_out()]
-        result = permutation_importance(
-            clf, x_t, np.zeros(len(x_holdout)), n_repeats=3, random_state=42
-        )
+        if set(x_holdout.index).issubset(set(y_eval.index)):
+            y_values = y_eval.loc[x_holdout.index].to_numpy()
+        else:
+            y_values = y_eval.to_numpy()[: len(x_holdout)]
+        result = permutation_importance(clf, x_t, y_values, n_repeats=3, random_state=42)
         importance = pd.DataFrame(
             {"feature": feature_names, "mean_abs_shap": result.importances_mean}
         ).sort_values("mean_abs_shap", ascending=False)
@@ -545,12 +550,25 @@ def main() -> None:
     holdout_ids = df.iloc[y_test.index]["customer_id"].astype(str).reset_index(drop=True)
     # Global importance on the holdout; per-customer reasons for every customer
     # so the API can explain customers outside the holdout too.
+    shap_warnings: list[str] = []
     shap_df, _, shap_method = _compute_shap_details(
-        lgbm_pipe, x_test, holdout_ids, model_type=lgbm_name
+        lgbm_pipe, x_test, holdout_ids, model_type=lgbm_name, y_eval=y_test
     )
-    _, explanations, _ = _compute_shap_details(
-        lgbm_pipe, x, df["customer_id"].astype(str).reset_index(drop=True), model_type=lgbm_name
+    if shap_method != "shap":
+        shap_warnings.append(
+            f"SHAP unavailable for holdout importance; method={shap_method} using real holdout labels"
+        )
+    _, explanations, population_method = _compute_shap_details(
+        lgbm_pipe,
+        x,
+        df["customer_id"].astype(str).reset_index(drop=True),
+        model_type=lgbm_name,
+        y_eval=None,
     )
+    if population_method != "shap":
+        shap_warnings.append(
+            f"SHAP unavailable for per-customer explanations; method={population_method}"
+        )
 
     timestamp = datetime.now(UTC)
     version = f"ensemble-{timestamp.strftime('%Y%m%d%H%M%S')}-{_git_sha()}"
@@ -630,6 +648,7 @@ def main() -> None:
         "model_metrics": model_metrics,
         "leakage_ablation": ablation,
         "shap_method": shap_method,
+        "shap_warnings": shap_warnings,
         "guardrails": guardrails,
         "num_features": int(x.shape[1]),
         "train_size": int(len(x_train)),

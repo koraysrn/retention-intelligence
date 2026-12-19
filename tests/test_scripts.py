@@ -132,6 +132,53 @@ def test_train_customer_models_math_helpers() -> None:
     assert (tcm.gamma_gamma_expected_monetary(np.asarray([1.0, 1.0, 1.0]), x, x * 10) > 0).all()
 
 
+def test_shap_fallback_uses_real_holdout_labels(monkeypatch) -> None:
+    import sys
+
+    import numpy as np
+    import pandas as pd
+    import sklearn.inspection
+
+    captured: dict[str, object] = {}
+
+    class FakeImportance:
+        importances_mean = np.asarray([0.1, 0.2])
+
+    def fake_permutation(estimator, x_t, y, n_repeats, random_state):
+        captured["y"] = np.asarray(y)
+        return FakeImportance()
+
+    monkeypatch.setitem(sys.modules, "shap", None)
+    monkeypatch.setattr(sklearn.inspection, "permutation_importance", fake_permutation)
+
+    class FakePre:
+        def transform(self, frame):
+            return np.zeros((len(frame), 2))
+
+        def get_feature_names_out(self):
+            return ["num__a", "cat__b"]
+
+    pipeline = type(
+        "Pipe",
+        (),
+        {"named_steps": {"pre": FakePre(), "clf": object()}},
+    )()
+    x = pd.DataFrame({"a": [1, 2, 3]}, index=[10, 11, 12])
+    y = pd.Series([0, 1, 0], index=[10, 11, 12])
+    importance, explanations, method = train_ensemble._compute_shap_details(
+        pipeline, x, pd.Series(["C1", "C2", "C3"]), y_eval=y
+    )
+    assert method == "permutation"
+    assert explanations == {}
+    assert list(importance["feature"]) == ["b", "a"]
+    assert captured["y"].tolist() == [0, 1, 0]
+
+    _, _, no_label_method = train_ensemble._compute_shap_details(
+        pipeline, x, pd.Series(["C1", "C2", "C3"]), y_eval=None
+    )
+    assert no_label_method == "unavailable"
+
+
 def test_audit_versions_error_paths(monkeypatch) -> None:
     def broken_urlopen(req, timeout=30):
         raise RuntimeError("network down")
