@@ -89,7 +89,8 @@ def download_file(
     digest = hashlib.sha256()
     total = 0
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:
+        # validate_https_url above enforces HTTPS.
+        with urllib.request.urlopen(request, timeout=30) as response:  # nosec B310
             final_url = getattr(response, "geturl", lambda: validated)()
             validate_https_url(final_url)
             header_length = response.headers.get("Content-Length") if response.headers else None

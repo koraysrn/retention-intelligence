@@ -65,9 +65,10 @@ def test_dependabot_config_and_workflow_cover_security_updates() -> None:
     workflow = (ROOT / ".github" / "workflows" / "dependabot-auto-merge.yml").read_text(
         encoding="utf-8"
     )
+    helper = (ROOT / "scripts" / "dependabot_auto_merge.py").read_text(encoding="utf-8")
     assert "dependabot[bot]" in workflow
-    assert '"--auto"' in workflow and '"--squash"' in workflow
-    assert "dependabot_policy" in workflow
+    assert '"--auto"' in helper and '"--squash"' in helper
+    assert "dependabot_policy" in helper
     docs = (ROOT / "docs" / "branch_protection.md").read_text(encoding="utf-8")
     assert "required" in docs.lower()
     assert "force push" in docs.lower() or "force pushes" in docs.lower()

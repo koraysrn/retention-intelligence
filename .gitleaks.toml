@@ -7,7 +7,14 @@ useDefault = true
 [[allowlists]]
 description = "Template placeholders and generated lock files"
 paths = [
-  '''^\.env\.example$''',
-  '''^uv\.lock$''',
-  '''^tests/''',
+  '''(^|/)\.env\.example$''',
+  '''(^|/)uv\.lock$''',
+  '''(^|/)tests/''',
+  '''(^|/)\.mamba/''',
+  '''(^|/)\.mypy_cache/''',
+  '''(^|/)\.venv/''',
+  '''(^|/)frontend/node_modules/''',
+  '''(^|/)node_modules/''',
+  '''(^|/)dbt/target/''',
+  '''(^|/)dbt/logs/''',
 ]

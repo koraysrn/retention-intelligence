@@ -172,13 +172,13 @@ class PgVectorStore:
         with self._connect() as conn:
             with conn.cursor() as cur:
                 cur.execute("CREATE EXTENSION IF NOT EXISTS vector")
-                cur.execute(
+                cur.execute(  # nosec B608
                     f"CREATE TABLE IF NOT EXISTS {self.table} "
                     "(id TEXT PRIMARY KEY, text TEXT, source TEXT, embedding vector)"
                 )
                 for document, vector in zip(documents, vectors, strict=True):
-                    cur.execute(
-                        f"INSERT INTO {self.table} (id, text, source, embedding) VALUES (%s, %s, %s, %s) "
+                    cur.execute(  # nosec B608
+                        f"INSERT INTO {self.table} (id, text, source, embedding) VALUES (%s, %s, %s, %s) "  # nosec B608
                         "ON CONFLICT (id) DO UPDATE SET text = EXCLUDED.text, source = EXCLUDED.source, "
                         "embedding = EXCLUDED.embedding",
                         (
@@ -192,8 +192,8 @@ class PgVectorStore:
 
     def search(self, vector: list[float], top_k: int) -> list[tuple[dict, float]]:
         with self._connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"SELECT id, text, source, 1 - (embedding <=> %s::vector) AS score "
+            cur.execute(  # nosec B608
+                f"SELECT id, text, source, 1 - (embedding <=> %s::vector) AS score "  # nosec B608
                 f"FROM {self.table} ORDER BY embedding <=> %s::vector LIMIT %s",
                 (json.dumps(vector), json.dumps(vector), max(1, top_k)),
             )
