@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from typing import Any
 
 import pandas as pd
@@ -16,22 +17,36 @@ _PROFILES: pd.DataFrame | None = None
 _SCORES: pd.DataFrame | None = None
 _MODEL_OUTPUTS: pd.DataFrame | None = None
 _EXPLANATIONS: dict[str, Any] | None = None
+_PROFILES_AT = 0.0
+_SCORES_AT = 0.0
+_MODEL_OUTPUTS_AT = 0.0
+_EXPLANATIONS_AT = 0.0
+
+
+def _cache_expired(loaded_at: float) -> bool:
+    return time.monotonic() - loaded_at >= float(settings.cache_ttl_seconds)
 
 
 def reset_caches() -> None:
     """Clear profile, score and model-output caches (tests and reloads)."""
     global _PROFILES, _SCORES, _MODEL_OUTPUTS, _EXPLANATIONS
+    global _PROFILES_AT, _SCORES_AT, _MODEL_OUTPUTS_AT, _EXPLANATIONS_AT
     _PROFILES = None
     _SCORES = None
     _MODEL_OUTPUTS = None
     _EXPLANATIONS = None
+    _PROFILES_AT = 0.0
+    _SCORES_AT = 0.0
+    _MODEL_OUTPUTS_AT = 0.0
+    _EXPLANATIONS_AT = 0.0
 
 
 def explanations() -> dict[str, Any]:
-    global _EXPLANATIONS
-    if _EXPLANATIONS is None:
+    global _EXPLANATIONS, _EXPLANATIONS_AT
+    if _EXPLANATIONS is None or _cache_expired(_EXPLANATIONS_AT):
         path = settings.artifacts_dir / "model_ecommerce_ensemble" / "explanations.json"
         _EXPLANATIONS = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        _EXPLANATIONS_AT = time.monotonic()
     return _EXPLANATIONS
 
 
@@ -46,28 +61,31 @@ def mask_email(email: str) -> str:
 
 
 def profiles() -> pd.DataFrame:
-    """Return cached raw customer profiles (ecommerce_data.csv)."""
-    global _PROFILES
-    if _PROFILES is None:
+    """Return cached raw customer profiles (ecommerce_data.csv) with TTL."""
+    global _PROFILES, _PROFILES_AT
+    if _PROFILES is None or _cache_expired(_PROFILES_AT):
         _PROFILES = load_ecommerce_data(settings.ecommerce_data)
+        _PROFILES_AT = time.monotonic()
     return _PROFILES
 
 
 def scores() -> pd.DataFrame:
-    """Return cached batch scores (scores.parquet)."""
-    global _SCORES
-    if _SCORES is None:
+    """Return cached batch scores (scores.parquet) with TTL."""
+    global _SCORES, _SCORES_AT
+    if _SCORES is None or _cache_expired(_SCORES_AT):
         path = settings.data_processed / "scores.parquet"
         _SCORES = pd.read_parquet(path) if path.exists() else pd.DataFrame()
+        _SCORES_AT = time.monotonic()
     return _SCORES
 
 
 def model_outputs() -> pd.DataFrame:
-    """Return cached segmentation / CLV / discount model outputs."""
-    global _MODEL_OUTPUTS
-    if _MODEL_OUTPUTS is None:
+    """Return cached segmentation / CLV / discount model outputs with TTL."""
+    global _MODEL_OUTPUTS, _MODEL_OUTPUTS_AT
+    if _MODEL_OUTPUTS is None or _cache_expired(_MODEL_OUTPUTS_AT):
         path = settings.data_processed / "customer_models.parquet"
         _MODEL_OUTPUTS = pd.read_parquet(path) if path.exists() else pd.DataFrame()
+        _MODEL_OUTPUTS_AT = time.monotonic()
     return _MODEL_OUTPUTS
 
 

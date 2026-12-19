@@ -120,6 +120,7 @@ class Settings(BaseSettings):
     # Monitoring
     psi_threshold: float = 0.2
     retrain_timeout_seconds: float = 1800.0
+    cache_ttl_seconds: float = 300.0
 
     # Agents (single source; previously duplicated in configs/config.yaml)
     max_discount_pct: float = 30.0

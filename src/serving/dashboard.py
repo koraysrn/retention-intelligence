@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pandas as pd
 
@@ -12,6 +14,100 @@ from src.config import settings
 from src.serving.artifacts import ArtifactIntegrityError, verify_model_artifact
 from src.serving.batch_score import DEFAULT_SERVING_CONFIG
 from src.serving.profiles import model_outputs, profiles, scores
+
+_DASHBOARD_CACHE: dict[str, tuple[tuple, float, Any]] = {}
+
+
+def reset_dashboard_caches() -> None:
+    """Clear precomputed dashboard aggregates (tests and reloads)."""
+    _DASHBOARD_CACHE.clear()
+
+
+def _signature(*paths: Path) -> tuple:
+    items: list[tuple[str, int | None, int | None]] = []
+    for path in paths:
+        try:
+            stat = path.stat()
+            items.append((str(path), stat.st_mtime_ns, stat.st_size))
+        except OSError:
+            items.append((str(path), None, None))
+    return tuple(items)
+
+
+def _cached[T](key: str, paths: tuple[Path, ...], builder: Callable[[], T]) -> T:
+    signature = _signature(*paths)
+    now = time.monotonic()
+    entry = _DASHBOARD_CACHE.get(key)
+    if entry is not None and entry[0] == signature and now < entry[1]:
+        return cast(T, entry[2])
+    value = builder()
+    _DASHBOARD_CACHE[key] = (
+        signature,
+        now + float(settings.cache_ttl_seconds),
+        value,
+    )
+    return value
+
+
+def _data_paths() -> tuple[Path, ...]:
+    return (
+        settings.ecommerce_data,
+        settings.data_processed / "scores.parquet",
+        settings.data_processed / "customer_models.parquet",
+    )
+
+
+def _combined_customers() -> pd.DataFrame:
+    """Build the merged profile + score + model-output frame once and cache it."""
+    paths = _data_paths()
+
+    def build() -> pd.DataFrame:
+        frame = profiles().copy()
+        frame["customer_id"] = frame["customer_id"].astype(str)
+        score_frame = scores()
+        if not score_frame.empty:
+            score_cols = [
+                col
+                for col in ("customer_id", "churn_probability", "risk_tier")
+                if col in score_frame.columns
+            ]
+            left = score_frame[score_cols].copy()
+            left["customer_id"] = left["customer_id"].astype(str)
+            frame = frame.merge(left, on="customer_id", how="left")
+        else:
+            frame["churn_probability"] = float("nan")
+            frame["risk_tier"] = "low"
+        output_frame = model_outputs()
+        if not output_frame.empty:
+            out_cols = [
+                col
+                for col in (
+                    "customer_id",
+                    "segment",
+                    "predicted_clv",
+                    "predicted_clv_tier",
+                    "predicted_orders_12m",
+                    "cart_abandon_probability",
+                    "discount_sensitivity",
+                )
+                if col in output_frame.columns
+            ]
+            right = output_frame[out_cols].copy()
+            right["customer_id"] = right["customer_id"].astype(str)
+            frame = frame.merge(right, on="customer_id", how="left")
+        else:
+            for col in (
+                "segment",
+                "predicted_clv",
+                "predicted_clv_tier",
+                "cart_abandon_probability",
+                "discount_sensitivity",
+            ):
+                frame[col] = None
+        frame["_risk"] = frame["churn_probability"]
+        return frame
+
+    return _cached("combined_customers", paths, build)
 
 
 def readiness_status(
@@ -38,27 +134,37 @@ def readiness_status(
 
 
 def summary_data() -> dict:
-    """Return dashboard KPI and risk distribution summary."""
+    """Return dashboard KPI and risk distribution summary using cached scores."""
     path = settings.data_processed / "scores.parquet"
-    if not path.exists():
-        return {"available": False}
-    df = pd.read_parquet(path)
-    dist = df["risk_tier"].value_counts().to_dict()
-    return {
-        "available": True,
-        "total_customers": int(len(df)),
-        "avg_churn_probability": round(float(df["churn_probability"].mean()), 4),
-        "high_risk_count": int((df["risk_tier"] == "high").sum()),
-        "risk_distribution": {str(k): int(v) for k, v in dist.items()},
-    }
+
+    def build() -> dict:
+        if not path.exists():
+            return {"available": False}
+        df = scores()
+        if df.empty:
+            return {"available": False}
+        dist = df["risk_tier"].value_counts().to_dict()
+        return {
+            "available": True,
+            "total_customers": int(len(df)),
+            "avg_churn_probability": round(float(df["churn_probability"].mean()), 4),
+            "high_risk_count": int((df["risk_tier"] == "high").sum()),
+            "risk_distribution": {str(k): int(v) for k, v in dist.items()},
+        }
+
+    return _cached("summary", (path,), build)
 
 
 def model_metrics_data() -> dict:
     path = settings.artifacts_dir / "model_ecommerce_ensemble" / "metrics.json"
-    if not path.exists():
-        return {"available": False}
-    data = json.loads(path.read_text(encoding="utf-8"))
-    return data if isinstance(data, dict) else {}
+
+    def build() -> dict:
+        if not path.exists():
+            return {"available": False}
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+
+    return _cached("model_metrics", (path,), build)
 
 
 def _distribution(df: pd.DataFrame, column: str, top: int = 6) -> list[dict]:
@@ -86,19 +192,14 @@ def _pct(value: float) -> float:
 
 
 def business_metrics_data() -> dict:
-    """Return business metrics and the model-risk linkage over the customer base."""
+    """Return precomputed business metrics and model-risk linkage."""
+    return _cached("business_metrics", _data_paths(), _business_metrics_uncached)
+
+
+def _business_metrics_uncached() -> dict:
     if not settings.ecommerce_data.exists():
         return {"available": False}
-    df = profiles().copy()
-    df["customer_id"] = df["customer_id"].astype(str)
-    score_frame = scores()
-    if not score_frame.empty:
-        s = score_frame.copy()
-        s["customer_id"] = s["customer_id"].astype(str)
-        df = df.merge(s[["customer_id", "churn_probability"]], on="customer_id", how="left")
-        df["_risk"] = df["churn_probability"]
-    else:
-        df["_risk"] = float("nan")
+    df = _combined_customers()
     return {
         "available": True,
         "total_customers": int(len(df)),
@@ -198,43 +299,36 @@ def business_metrics_data() -> dict:
 
 def experiments_data() -> dict:
     path = settings.artifacts_dir / "ab_experiment_report.json"
-    if not path.exists():
-        return {"available": False}
-    data = json.loads(path.read_text(encoding="utf-8"))
-    return data if isinstance(data, dict) else {}
+
+    def build() -> dict:
+        if not path.exists():
+            return {"available": False}
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+
+    return _cached("experiments", (path,), build)
 
 
 def population_data() -> dict:
-    """Return population-wide average values for dashboard tiles."""
+    """Return precomputed population-wide average values for dashboard tiles."""
+    return _cached("population", _data_paths(), _population_uncached)
+
+
+def _population_uncached() -> dict:
     if not settings.ecommerce_data.exists():
         return {"available": False}
-    df = profiles().copy()
-    df["customer_id"] = df["customer_id"].astype(str)
-    outputs = model_outputs()
-    if not outputs.empty:
-        m = outputs.copy()
-        m["customer_id"] = m["customer_id"].astype(str)
-        df = df.merge(m, on="customer_id", how="left")
-    else:
-        for col in (
-            "segment",
-            "predicted_clv",
-            "predicted_clv_tier",
-            "cart_abandon_probability",
-            "discount_sensitivity",
-        ):
-            df[col] = None
+    df = _combined_customers()
 
     def top(column: str) -> str:
         counts = df[column].dropna().astype(str).value_counts()
         return str(counts.index[0]) if len(counts) else ""
 
     def mean_or_none(column: str, digits: int = 2) -> float | None:
-        if df[column].notna().any():
+        if column in df.columns and df[column].notna().any():
             return round(float(df[column].mean()), digits)
         return None
 
-    return {
+    result = {
         "available": True,
         "total_customers": int(len(df)),
         "age_avg": round(float(df["age"].mean()), 1),
@@ -264,24 +358,18 @@ def population_data() -> dict:
         "avg_rating_avg": round(float(df["avg_rating_given"].mean()), 2),
         "discount_sensitivity_avg": mean_or_none("discount_sensitivity", 1),
     }
+    return result
 
 
 def insights_data() -> dict:
-    """Generate 5 data-driven insights from the customer base + model scores."""
+    """Generate 5 data-driven insights from the precomputed customer frame."""
+    return _cached("insights", _data_paths(), _insights_uncached)
+
+
+def _insights_uncached() -> dict:
     if not settings.ecommerce_data.exists():
         return {"available": False, "insights": []}
-    df = profiles().copy()
-    df["customer_id"] = df["customer_id"].astype(str)
-    score_frame = scores()
-    if not score_frame.empty:
-        s = score_frame.copy()
-        s["customer_id"] = s["customer_id"].astype(str)
-        df = df.merge(
-            s[["customer_id", "churn_probability", "risk_tier"]], on="customer_id", how="left"
-        )
-    else:
-        df["churn_probability"] = float("nan")
-        df["risk_tier"] = "low"
+    df = _combined_customers()
 
     items: list[dict] = []
     has_risk = bool(df["churn_probability"].notna().any())
