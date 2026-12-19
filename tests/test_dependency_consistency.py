@@ -48,3 +48,21 @@ def test_alerts_config_covers_required_signals() -> None:
 def test_ci_installs_from_lock_file() -> None:
     workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     assert "uv sync --frozen" in workflow
+
+
+def test_ci_has_security_scans_pinned_actions_and_permissions() -> None:
+    workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert "permissions:" in workflow
+    assert "contents: read" in workflow
+    for scanner in ("pip-audit", "npm audit", "gitleaks", "bandit", "trivy"):
+        assert scanner in workflow
+    for action in (
+        "actions/checkout@",
+        "actions/setup-python@",
+        "astral-sh/setup-uv@",
+        "actions/setup-node@",
+        "codecov/codecov-action@",
+    ):
+        line = next(line for line in workflow.splitlines() if action in line)
+        ref = line.split("@")[1].split()[0]
+        assert len(ref) == 40 and all(c in "0123456789abcdef" for c in ref)
