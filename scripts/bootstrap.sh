@@ -34,27 +34,33 @@ if [ ! -x "$PY" ]; then
   exit 1
 fi
 
-echo "Installing the project (editable, no dependency resolution)..."
-"$PY" -m pip install --no-deps -e "$ROOT"
+# python is provisioned from environment.yml only; every package version comes
+# from pyproject.toml (locked in uv.lock). These fallback pins mirror pyproject.
+"$PY" -m pip install --no-deps -e "$ROOT" || true
+"$PY" -m pip install -e "$ROOT[ml,experiment,serving,dbt,dev]" || \
+  echo "WARNING: full extra install failed; installing fallback packages."
 
-# mypy 2.x currently imports a pathspec module missing from the version dbt
-# needs; pin the 1.x line for the prototype.
-"$PY" -m pip install --only-binary=:all: "mypy>=1.11,<1.15" types-PyYAML types-requests || true
-
-echo "Installing runtime packages that lack Python 3.15 conda builds..."
+echo "Installing fallback runtime packages that lack Python 3.15 wheels..."
 for pkg in lightgbm xgboost shap imbalanced-learn httpx2; do
   "$PY" -m pip install --only-binary=:all: "$pkg" || \
     echo "WARNING: optional package $pkg could not be installed; code falls back where possible."
 done
 
-# dbt-core 1.11 pins mashumaro<3.15, which crashes on Python 3.15. Install dbt
-# first, then upgrade mashumaro with --no-deps (verified working combination).
-if "$PY" -m pip install --only-binary=:all: "dbt-core==1.11.7" "dbt-duckdb==1.10.0"; then
-  "$PY" -m pip install --only-binary=:all: --no-deps "mashumaro>=3.18" || true
-  "$PY" -c "import dbt.cli.main" >/dev/null 2>&1 || \
-    echo "WARNING: dbt is installed but not importable on this Python."
-else
-  echo "WARNING: dbt could not be installed; Python feature parity still works."
+# dbt pins must match pyproject.toml. dbt-core 1.12.7 pins a mashumaro version
+# that needs upgrading on Python 3.15 (install dbt first, then upgrade mashumaro).
+if ! "$PY" -c "import dbt.cli.main" >/dev/null 2>&1; then
+  if "$PY" -m pip install --only-binary=:all: "dbt-core==1.12.7" "dbt-duckdb==1.11.1"; then
+    "$PY" -m pip install --only-binary=:all: --no-deps "mashumaro>=3.18" || true
+    "$PY" -c "import dbt.cli.main" >/dev/null 2>&1 || \
+      echo "WARNING: dbt is installed but not importable on this Python."
+  else
+    echo "WARNING: dbt could not be installed; Python feature parity still works."
+  fi
+fi
+
+if command -v uv >/dev/null 2>&1; then
+  echo "Tip: uv sync --frozen --extra ml --extra experiment --extra serving --extra dbt --extra dev"
+  echo "     reproduces the locked dependency set in uv.lock."
 fi
 
 if [ ! -f dbt/profiles.yml ]; then
