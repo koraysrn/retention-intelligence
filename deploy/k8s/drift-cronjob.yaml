@@ -1,0 +1,72 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: retention-drift-check
+  labels:
+    app: retention-intelligence
+    component: drift-monitor
+spec:
+  schedule: "0 2 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            app: retention-intelligence
+            component: drift-monitor
+        spec:
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+          containers:
+            - name: drift-check
+              image: retention-intelligence-api:latest
+              imagePullPolicy: IfNotPresent
+              command:
+                - python
+                - -m
+                - scripts.check_drift
+                - --reference
+                - /app/data/processed/reference_features.parquet
+                - --current
+                - /app/data/processed/current_features.parquet
+                - --threshold
+                - "0.2"
+                - --timeout-seconds
+                - "1800"
+              envFrom:
+                - secretRef:
+                    name: retention-api-secrets
+              resources:
+                requests:
+                  cpu: "250m"
+                  memory: "512Mi"
+                limits:
+                  cpu: "1"
+                  memory: "1Gi"
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              volumeMounts:
+                - name: artifacts
+                  mountPath: /app/artifacts
+                - name: data
+                  mountPath: /app/data
+                  readOnly: true
+          volumes:
+            - name: artifacts
+              persistentVolumeClaim:
+                claimName: retention-artifacts
+            - name: data
+              persistentVolumeClaim:
+                claimName: retention-data
