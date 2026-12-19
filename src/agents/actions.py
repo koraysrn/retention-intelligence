@@ -327,6 +327,7 @@ def send_coupon_to_risk_segment(
     codes: list[str] = []
     sent_ids: list[str] = []
     sent_count = 0
+    delivered_by_channel: dict[str, int] = {channel: 0}
 
     for customer_id in selected["customer_id"].astype(str):
         # Re-validate recipient and budget caps immediately before each send.
@@ -346,6 +347,18 @@ def send_coupon_to_risk_segment(
             codes.append(code)
             sent_ids.append(customer_id)
             sent_count += len(records)
+            for delivery_record in records:
+                record_channel = str(getattr(delivery_record, "channel", channel))
+                delivered_by_channel[record_channel] = (
+                    delivered_by_channel.get(record_channel, 0) + 1
+                )
+
+    failed_recipients = max(0, allowed - len(sent_ids))
+    channel_results = {
+        name: {"sent": int(count), "failed": int(failed_recipients)}
+        for name, count in delivered_by_channel.items()
+    }
+    partial_success = 0 < len(sent_ids) < allowed
 
     _audit(
         {
@@ -357,7 +370,11 @@ def send_coupon_to_risk_segment(
             "discount_pct": float(discount_pct),
             "validity_days": int(validity_days),
             "channel": channel,
+            "requested_recipients": int(allowed),
             "sent": int(sent_count),
+            "delivered_recipients": int(len(sent_ids)),
+            "channel_results": channel_results,
+            "partial_success": partial_success,
             "budget_limit": budget,
             "cost_per_coupon": coupon_cost,
             "consent_source": consent_source,
@@ -369,6 +386,10 @@ def send_coupon_to_risk_segment(
 
     return {
         "sent": int(sent_count),
+        "requested_recipients": int(allowed),
+        "delivered_recipients": int(len(sent_ids)),
+        "channel_results": channel_results,
+        "partial_success": partial_success,
         "discount_pct": float(discount_pct),
         "validity_days": int(validity_days),
         "channel": channel,

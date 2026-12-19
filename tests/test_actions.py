@@ -269,6 +269,37 @@ def test_send_count_uses_actual_delivery_records(monkeypatch, tmp_path) -> None:
     assert result["sent"] == 0
     assert result["coupon_codes"] == []
     assert result["total_sent"] == 0
+    assert result["partial_success"] is False
+
+
+def test_partial_delivery_is_reported_in_result_and_audit(monkeypatch, tmp_path) -> None:
+    audit_path = tmp_path / "audit.jsonl"
+    monkeypatch.setattr(actions, "AUDIT_LOG", audit_path)
+
+    class FlakyNotifier(ChannelNotifier):
+        def send(self, customer_id, message, channels=None):
+            if customer_id == "C2":
+                return []
+            return super().send(customer_id, message, channels=channels)
+
+    notifier = FlakyNotifier(enabled_channels=["email"])
+    result = send_coupon_to_risk_segment(
+        discount_pct=15,
+        validity_days=7,
+        channel="email",
+        notifier=notifier,
+        scores=_scores(),
+        confirm=True,
+        idempotency_key="partial-delivery",
+    )
+    assert result["sent"] == 1
+    assert result["requested_recipients"] == 2
+    assert result["delivered_recipients"] == 1
+    assert result["partial_success"] is True
+    assert result["channel_results"]["email"] == {"sent": 1, "failed": 1}
+    record = json.loads(audit_path.read_text(encoding="utf-8").splitlines()[-1])
+    assert record["channel_results"]["email"] == {"sent": 1, "failed": 1}
+    assert record["partial_success"] is True
 
 
 def test_high_risk_customers_sorted_by_probability(monkeypatch, tmp_path) -> None:
