@@ -1,0 +1,23 @@
+# Production profile. Secrets are intentionally absent and must come from the
+# environment or a secret manager; Settings refuses default keys in production.
+environment: prod
+log_level: INFO
+serving_host: "0.0.0.0"
+serving_port: 8010
+session_ttl_seconds: 3600
+rate_limit_per_minute: 300
+rate_limit_chat_per_minute: 30
+login_rate_limit_per_minute: 10
+max_request_body_bytes: 65536
+request_timeout_seconds: 15.0
+max_concurrent_requests: 20
+cors_allowed_origins: ""
+action_budget_limit: 2000.0
+action_max_recipients: 25
+action_cost_per_coupon: 50.0
+idempotency_ttl_seconds: 21600
+psi_threshold: 0.2
+max_discount_pct: 20.0
+top_k_retrieval: 5
+high_ltv_threshold: 1000.0
+confidence_threshold: 0.8

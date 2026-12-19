@@ -1,0 +1,22 @@
+# Staging profile. Override secrets via environment variables or secret manager.
+environment: staging
+log_level: INFO
+serving_host: "0.0.0.0"
+serving_port: 8010
+session_ttl_seconds: 14400
+rate_limit_per_minute: 600
+rate_limit_chat_per_minute: 60
+login_rate_limit_per_minute: 30
+max_request_body_bytes: 131072
+request_timeout_seconds: 20.0
+max_concurrent_requests: 30
+cors_allowed_origins: ""
+action_budget_limit: 5000.0
+action_max_recipients: 50
+action_cost_per_coupon: 50.0
+idempotency_ttl_seconds: 43200
+psi_threshold: 0.2
+max_discount_pct: 25.0
+top_k_retrieval: 5
+high_ltv_threshold: 1000.0
+confidence_threshold: 0.8

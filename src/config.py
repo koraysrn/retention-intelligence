@@ -6,21 +6,40 @@ single access point so that every module consumes the same settings.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any, cast
 
 import yaml
-from pydantic import model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import field_validator, model_validator
+from pydantic_settings import (
+    BaseSettings,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+    YamlConfigSettingsSource,
+)
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+_CONFIG_PROFILES_DIR = PROJECT_ROOT / "configs" / "profiles"
 _DEV_ADMIN_KEY = "dev-admin-key"
 _DEV_READ_KEY = "dev-read-key"
 _DEV_SESSION_SECRET = "dev-session-secret-change-me"
+_VALID_ENVIRONMENTS = {"dev", "development", "test", "staging", "prod", "production"}
+
+
+def _validated_profile_data(settings_cls: type[BaseSettings], path: Path) -> dict[str, Any]:
+    """Load a profile file and reject keys that are not part of the settings schema."""
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    if not isinstance(data, dict):
+        raise ValueError(f"Config profile must be a mapping: {path}")
+    unknown = sorted(set(data) - set(settings_cls.model_fields))
+    if unknown:
+        raise ValueError(f"Unknown keys in config profile {path.name}: {unknown}")
+    return cast(dict[str, Any], data)
 
 
 class Settings(BaseSettings):
-    """Application settings loaded from environment variables."""
+    """Application settings loaded from env vars, root .env and environment profiles."""
 
     model_config = SettingsConfigDict(
         env_file=PROJECT_ROOT / ".env", env_file_encoding="utf-8", extra="ignore"
@@ -91,6 +110,93 @@ class Settings(BaseSettings):
 
     # Monitoring
     psi_threshold: float = 0.2
+
+    # Agents (single source; previously duplicated in configs/config.yaml)
+    max_discount_pct: float = 30.0
+    top_k_retrieval: int = 5
+    high_ltv_threshold: float = 1000.0
+    confidence_threshold: float = 0.8
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        init_data = getattr(init_settings, "init_kwargs", {})
+        environment = str(init_data.get("environment") or os.getenv("ENVIRONMENT") or "dev").lower()
+        profile_path = _CONFIG_PROFILES_DIR / f"{environment}.yaml"
+        sources: list[PydanticBaseSettingsSource] = [
+            init_settings,
+            env_settings,
+            dotenv_settings,
+        ]
+        if profile_path.exists():
+            _validated_profile_data(settings_cls, profile_path)
+            sources.append(YamlConfigSettingsSource(settings_cls, yaml_file=profile_path))
+        sources.append(file_secret_settings)
+        return tuple(sources)
+
+    @field_validator("environment")
+    @classmethod
+    def _validate_environment(cls, value: str) -> str:
+        normalized = value.lower()
+        if normalized not in _VALID_ENVIRONMENTS:
+            raise ValueError(f"Unsupported environment: {value}")
+        return normalized
+
+    @field_validator("log_level")
+    @classmethod
+    def _validate_log_level(cls, value: str) -> str:
+        allowed = {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}
+        normalized = value.upper()
+        if normalized not in allowed:
+            raise ValueError(f"Unsupported log level: {value}")
+        return normalized
+
+    @field_validator("serving_port")
+    @classmethod
+    def _validate_port(cls, value: int) -> int:
+        if not 1 <= value <= 65535:
+            raise ValueError("SERVING_PORT must be between 1 and 65535")
+        return value
+
+    @field_validator(
+        "rate_limit_per_minute",
+        "rate_limit_chat_per_minute",
+        "login_rate_limit_per_minute",
+        "max_request_body_bytes",
+        "max_concurrent_requests",
+        "session_ttl_seconds",
+        "idempotency_ttl_seconds",
+        "action_max_recipients",
+    )
+    @classmethod
+    def _validate_positive_ints(cls, value: int) -> int:
+        if value <= 0:
+            raise ValueError("Configuration value must be positive")
+        return value
+
+    @field_validator(
+        "request_timeout_seconds",
+        "action_budget_limit",
+        "action_cost_per_coupon",
+    )
+    @classmethod
+    def _validate_positive_floats(cls, value: float) -> float:
+        if value <= 0:
+            raise ValueError("Configuration value must be positive")
+        return value
+
+    @field_validator("max_discount_pct")
+    @classmethod
+    def _validate_discount(cls, value: float) -> float:
+        if not 0 < value <= 100:
+            raise ValueError("MAX_DISCOUNT_PCT must be between 0 and 100")
+        return value
 
     @model_validator(mode="after")
     def _validate_security(self) -> Settings:

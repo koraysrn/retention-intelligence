@@ -1,0 +1,22 @@
+# Development profile. Secrets stay in environment variables / .env.
+environment: dev
+log_level: INFO
+serving_host: "127.0.0.1"
+serving_port: 8010
+session_ttl_seconds: 28800
+rate_limit_per_minute: 1000
+rate_limit_chat_per_minute: 120
+login_rate_limit_per_minute: 60
+max_request_body_bytes: 262144
+request_timeout_seconds: 30.0
+max_concurrent_requests: 50
+cors_allowed_origins: ""
+action_budget_limit: 10000.0
+action_max_recipients: 100
+action_cost_per_coupon: 50.0
+idempotency_ttl_seconds: 86400
+psi_threshold: 0.2
+max_discount_pct: 30.0
+top_k_retrieval: 5
+high_ltv_threshold: 1000.0
+confidence_threshold: 0.8

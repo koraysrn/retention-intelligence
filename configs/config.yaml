@@ -1,13 +1,6 @@
-# General pipeline configuration
-paths:
-  raw_data: "ecommerce_data.csv"
-  processed: "data/processed"
-  artifacts: "artifacts"
-
-churn:
-  horizon_days: 90
-  high_risk_threshold: 0.70
-  medium_risk_threshold: 0.40
+# Runtime serving, churn, monitoring and agent settings live in src/config.py
+# and environment profiles under configs/profiles/ (single source of truth).
+# This file keeps only experiment, streaming, channel and CDP settings.
 
 experiment:
   treatment_ratio: 0.5
@@ -19,25 +12,6 @@ experiment:
   ltv: 500                    # Lifetime value per lost customer
   incentive_cost: 50          # Discount cost per customer for the campaign
   uplift: 0.30                # Incremental save rate among true positives
-
-serving:
-  host: "0.0.0.0"
-  port: 8010
-  api_key_env: "API_KEY"
-  api_read_key_env: "API_READ_KEY"
-  action_budget_limit: 10000
-  action_max_recipients: 100
-  action_cost_per_coupon: 50
-
-monitoring:
-  psi_threshold: 0.2
-  concept_drift_min_drop: 0.10
-
-agents:
-  max_discount_pct: 30
-  top_k_retrieval: 5
-  high_ltv_threshold: 1000
-  confidence_threshold: 0.8
 
 streaming:
   kafka_brokers: null          # null -> in-memory event bus (prototype)

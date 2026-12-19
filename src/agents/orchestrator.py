@@ -26,7 +26,7 @@ from src.agents.escalation import (
 from src.agents.guardrails import TrustLevel, fence_untrusted_content, llm_judge, run_guardrails
 from src.agents.llm import LLMClient, build_email_prompt, mask_pii
 from src.agents.rag import RAGRetriever, RetrievalResult
-from src.config import PROJECT_ROOT, load_yaml, settings
+from src.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -47,9 +47,13 @@ class AgentState(TypedDict, total=False):
 
 
 def load_agents_config() -> dict:
-    cfg = load_yaml(PROJECT_ROOT / "configs" / "config.yaml")
-    agents = cfg.get("agents", {})
-    return agents if isinstance(agents, dict) else {}
+    """Return agent settings from the single Settings source."""
+    return {
+        "max_discount_pct": settings.max_discount_pct,
+        "top_k_retrieval": settings.top_k_retrieval,
+        "high_ltv_threshold": settings.high_ltv_threshold,
+        "confidence_threshold": settings.confidence_threshold,
+    }
 
 
 def _native(value: Any) -> Any:
