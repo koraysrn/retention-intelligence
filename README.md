@@ -248,15 +248,18 @@ current -> versions/<model_version>
 ### Query the API
 
 ```bash
+# Export one of the development keys from the Serve the API table above.
+export API_KEY="<api-key-from-table>"
+
 # Summary
-curl -H "X-API-Key: dev-admin-key" http://127.0.0.1:8010/api/summary
+curl -H "X-API-Key: $API_KEY" http://127.0.0.1:8010/api/summary
 
 # Customer profile (read key masks PII)
-curl -H "X-API-Key: dev-read-key" http://127.0.0.1:8010/api/customers/1000
+curl -H "X-API-Key: $API_KEY" http://127.0.0.1:8010/api/customers/1000
 
 # Online score
 curl -X POST http://127.0.0.1:8010/predict \
-  -H "X-API-Key: dev-admin-key" \
+  -H "X-API-Key: $API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"customer_id":"1000","features":{...}}'
 ```

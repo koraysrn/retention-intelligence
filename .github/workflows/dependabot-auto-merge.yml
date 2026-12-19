@@ -1,38 +1,33 @@
 name: Dependabot Auto Merge
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
+  pull-requests: read
 
 jobs:
   dependabot:
     name: Dependabot policy gate
     if: github.actor == 'dependabot[bot]'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
       - name: Evaluate Dependabot policy
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_URL: ${{ github.event.pull_request.html_url }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          PYTHONPATH: .
         run: |
           gh pr view "$PR_NUMBER" --json author,title,body,labels,url > pr.json
-          python3 - <<'PY'
-          import json
-          import subprocess
-          from scripts.dependabot_policy import auto_merge_decision
-
-          with open("pr.json", encoding="utf-8") as fh:
-              pr = json.load(fh)
-          decision = auto_merge_decision(pr)
-          print(json.dumps(decision))
-          if not decision["allowed"]:
-              raise SystemExit(0)
-          subprocess.run(["gh", "pr", "review", pr["url"], "--approve", "--body", "Safe dependency update policy: patch/minor only."], check=True)
-          subprocess.run(["gh", "pr", "merge", "--auto", "--squash", "--delete-branch", pr["url"]], check=True)
-          PY
+          python3 scripts/dependabot_auto_merge.py --pr-json pr.json

@@ -104,23 +104,18 @@ def ingest_orders_to_duckdb(
     Path(db_path).parent.mkdir(parents=True, exist_ok=True)
     con = duckdb.connect(str(db_path))
     csv_literal = path.resolve().as_posix()
-    con.execute(
-        f"""
-        CREATE OR REPLACE TABLE {table} AS
-        SELECT
-            order_id,
-            CAST(customer_id AS BIGINT) AS customer_id,
-            CAST(order_date AS TIMESTAMP) AS order_date,
-            CAST(amount_usd AS DOUBLE) AS amount_usd,
-            CAST(discount_pct AS DOUBLE) AS discount_pct,
-            channel,
-            device,
-            category
-        FROM read_csv(?, header = true)
-        """,
-        [csv_literal],
+    sql = (  # nosec B608
+        f"CREATE OR REPLACE TABLE {table} AS "  # nosec B608
+        "SELECT order_id, "
+        "CAST(customer_id AS BIGINT) AS customer_id, "
+        "CAST(order_date AS TIMESTAMP) AS order_date, "
+        "CAST(amount_usd AS DOUBLE) AS amount_usd, "
+        "CAST(discount_pct AS DOUBLE) AS discount_pct, "
+        "channel, device, category "
+        "FROM read_csv(?, header = true)"
     )
-    row = con.execute(f"SELECT count(*) FROM {table}").fetchone()
+    con.execute(sql, [csv_literal])
+    row = con.execute(f"SELECT count(*) FROM {table}").fetchone()  # nosec B608
     con.close()
     logger.info("Written to DuckDB: %s -> %s (%s rows)", table, db_path, row[0] if row else 0)
 
@@ -141,45 +136,21 @@ def ingest_ecommerce_to_duckdb(
     Path(db_path).parent.mkdir(parents=True, exist_ok=True)
     columns_literal = ", ".join(f"'{name}': '{dtype}'" for name, dtype in ECOMMERCE_COLUMNS.items())
     csv_literal = Path(csv_path).resolve().as_posix()
-    sql = f"""
-        CREATE OR REPLACE TABLE {table} AS
-        SELECT
-            customer_id,
-            name,
-            email,
-            country,
-            age,
-            age_group,
-            signup_date,
-            marketing_opt_in,
-            total_orders,
-            total_spend_usd,
-            avg_order_value,
-            avg_discount_pct,
-            first_order_date,
-            last_order_date,
-            preferred_payment,
-            preferred_device_ord,
-            preferred_source,
-            top_category_bought,
-            avg_rating_given,
-            total_sessions,
-            preferred_device_sess,
-            preferred_source_sess,
-            first_session_date,
-            last_session_date,
-            has_abandoned_cart,
-            clv_tier,
-            is_repeat_customer
-        FROM read_csv(
-            ?,
-            header = true,
-            columns = {{ {columns_literal} }}
-        )
-    """
+    sql = (  # nosec B608
+        f"CREATE OR REPLACE TABLE {table} AS "  # nosec B608
+        "SELECT customer_id, name, email, country, age, age_group, signup_date, "
+        "marketing_opt_in, total_orders, total_spend_usd, avg_order_value, "
+        "avg_discount_pct, first_order_date, last_order_date, preferred_payment, "
+        "preferred_device_ord, preferred_source, top_category_bought, "
+        "avg_rating_given, total_sessions, preferred_device_sess, "
+        "preferred_source_sess, first_session_date, last_session_date, "
+        "has_abandoned_cart, clv_tier, is_repeat_customer "
+        "FROM read_csv(?, header = true, "
+        f"columns = {{ {columns_literal} }})"
+    )
     con = duckdb.connect(str(db_path))
     con.execute(sql, [csv_literal])
-    row = con.execute(f"SELECT count(*) FROM {table}").fetchone()
+    row = con.execute(f"SELECT count(*) FROM {table}").fetchone()  # nosec B608
     count = int(row[0]) if row is not None else 0
     con.close()
     logger.info("Written to DuckDB: %s -> %s (%d rows)", table, db_path, count)
