@@ -12,7 +12,7 @@ HORIZON ?= 90
 
 .PHONY: help setup data ingest dbt-run dbt-test dbt-build features train customer-models score \
         ab-analyze ab-experiment pipeline test test-scripts lint format typecheck run-api demo \
-        drift-check infra-up infra-down agents clean-artifacts
+        drift-check infra-up infra-down agents clean-artifacts backup restore rollback-model dsar-access
 
 help: ## List commands
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
@@ -66,6 +66,18 @@ pipeline: ## End-to-end: data quality -> ingest -> dbt -> features -> train -> s
 
 drift-check: ## Run drift detection and retrain when drift exceeds threshold
 	$(PYTHON) -m scripts.check_drift --reference $(DATA_DIR)/raw/reference_features.parquet --current $(DATA_DIR)/processed/current_features.parquet
+
+backup: ## Create checksum-verified artifact and data backup
+	$(PYTHON) -m scripts.backup_artifacts --backup
+
+restore: ## Restore a backup archive (ARCHIVE=path DEST=path)
+	$(PYTHON) -m scripts.backup_artifacts --restore $(ARCHIVE) --dest $(or $(DEST),restore)
+
+rollback-model: ## Roll back current model symlink to previous promoted version
+	$(PYTHON) -m scripts.check_drift --rollback-previous
+
+dsar-access: ## Export customer records (CUSTOMER_ID=<id>)
+	$(PYTHON) -m scripts.dsar --customer-id $(CUSTOMER_ID) --access
 
 test: ## Run the test suite with coverage
 	$(PYTHON) -m pytest --cov=src --cov-report=term-missing

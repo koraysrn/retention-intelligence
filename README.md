@@ -347,6 +347,9 @@ The report includes `decision_inputs` so the outcome is auditable.
 | [`docs/branch_protection.md`](docs/branch_protection.md) | Branch protection, required checks and Dependabot policy |
 | [`docs/scripts_inventory.md`](docs/scripts_inventory.md) | Script ownership and implementation status |
 | [`docs/documentation_review.md`](docs/documentation_review.md) | Status labels, diagram split and ADR review process |
+| [`docs/operations_runbook.md`](docs/operations_runbook.md) | Service start/stop, model rollback, backup, DSAR and incident steps |
+| [`docs/disaster_recovery.md`](docs/disaster_recovery.md) | RTO/RPO, artifact/data recovery and restore drills |
+| [`docs/incident_response.md`](docs/incident_response.md) | Severity levels and alert triage runbook |
 | [`docs/adr/`](docs/adr/) | Architecture decision records |
 
 ---

@@ -25,6 +25,8 @@ documentation standard: `implemented`, `prototype`, `planned`, `out-of-scope`.
 | `scripts/evaluate_rag.py` | implemented | Agent platform | `make eval-rag` | Retrieval evaluation set runner |
 | `scripts/evaluate_prompts.py` | implemented | Agent platform | `make eval-prompts` | Prompt/model evaluation set runner |
 | `scripts/backup_artifacts.py` | implemented | SRE | `make backup` | Backup and restore procedures with checksums |
+| `scripts/dsar.py` | implemented | Privacy / DPO | `make dsar-access CUSTOMER_ID=<id>` | KVKK/GDPR access export and erasure dry-run/apply |
+| `scripts/check_docs_consistency.py` | implemented | Documentation | `python -m scripts.check_docs_consistency` | Status labels, diagram split and README/ADR checks |
 
 `train_customer_models.py` is part of the product pipeline (`make pipeline`, CI
 fixture preparation and tests). `tune_model.py` is intentionally excluded from
