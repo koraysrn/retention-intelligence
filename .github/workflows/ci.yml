@@ -33,6 +33,8 @@ jobs:
         run: .venv/bin/ruff format --check src scripts tests
       - name: Mypy
         run: .venv/bin/mypy src
+      - name: Repo hygiene (pre-commit hooks)
+        run: .venv/bin/pre-commit run --all-files --show-diff-on-failure
 
   test:
     name: Tests

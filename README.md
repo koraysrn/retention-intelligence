@@ -21,7 +21,7 @@ Documentation uses four status labels: `implemented`, `prototype`, `planned` and
 - [Key capabilities](#key-capabilities)
 - [Architecture](#architecture)
 - [Tech stack](#tech-stack)
-- [Quick start](#quick-start)
+- [Setup, run, test and deploy (single flow)](#setup-run-test-and-deploy-single-flow)
 - [Usage](#usage)
 - [Model and evaluation](#model-and-evaluation)
 - [Experimentation](#experimentation)
@@ -128,26 +128,48 @@ The dbt mart and the Python feature builder implement the same as-of contract; a
 
 ---
 
-## Quick start
+## Setup, run, test and deploy (single flow)
 
 ### Prerequisites
 
 - Linux/macOS shell with `curl` and `make`
 - No system conda installation required; `make setup` bootstraps a local `micromamba`
+- Node.js 22 for the frontend tests and build
 
-### Setup
+### 1. Setup and run locally
 
 ```bash
 git clone https://github.com/koraysrn/retention-intelligence.git
 cd retention-intelligence
 
-make setup      # create the Python 3.15 env, install extras, copy dbt profile/.env
+make setup      # create Python 3.15 env, install extras, copy dbt profile/.env
 make data       # materialize the committed synthetic dataset
 make pipeline   # quality -> ingest -> dbt build -> features -> train -> score -> A/B
-make test       # unit, leakage, parity, security, and e2e tests
+make test       # unit, leakage, parity, security, ops and e2e tests with coverage
+make run-api    # http://127.0.0.1:8010
 ```
 
-### Serve the API
+Frontend dashboard:
+
+```bash
+cd frontend
+npm ci
+npm test          # Vitest API client and component flow tests
+npm run build     # TypeScript check and production bundle
+cd ..
+```
+
+Agent/RAG evaluation and operational helpers:
+
+```bash
+make eval-rag
+make eval-prompts
+make drift-check
+make backup
+make rollback-model
+```
+
+### 2. Serve the API
 
 ```bash
 make run-api
@@ -170,6 +192,23 @@ automatically. No API key is stored in `localStorage`. For local frontend develo
 `X-API-Key` server-side from the repository `.env` (`API_KEY`), so the key never enters
 the browser bundle. In production, place the built dashboard behind an API gateway that
 terminates authentication or forwards authenticated session cookies.
+
+### 3. Deploy
+
+```bash
+# Local/staging containers (non-root API, read-only filesystem, resource limits)
+docker compose up -d --build
+curl -fsS http://127.0.0.1:8010/health/ready
+docker compose down
+
+# Production Kubernetes manifests (Deployment, Service, NetworkPolicy, CronJob)
+kubectl apply -k deploy/k8s
+kubectl -n retention rollout status deployment/retention-intelligence-api
+kubectl -n retention port-forward svc/retention-intelligence-api 8010:8010
+```
+
+Operational runbook: [`docs/operations_runbook.md`](docs/operations_runbook.md).
+Release flow: [`docs/release_process.md`](docs/release_process.md).
 
 ---
 
@@ -236,6 +275,7 @@ The report is written to `artifacts/ab_experiment_report.json` and is always mar
 make lint
 make typecheck
 make test
+python -m scripts.check_docs_consistency
 ```
 
 ---

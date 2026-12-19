@@ -14,6 +14,12 @@ repos:
       - id: check-added-large-files
         args: [--maxkb=1000]
       - id: detect-private-key
+      - id: check-merge-conflict
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.28.3
+    hooks:
+      - id: gitleaks
+        args: [--config=.gitleaks.toml]
   - repo: https://github.com/pre-commit/mirrors-mypy
     rev: v2.3.1
     hooks:
