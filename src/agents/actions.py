@@ -13,20 +13,24 @@ coupon to every risky customer". The action layer is deliberately conservative:
 
 from __future__ import annotations
 
+import fcntl
 import json
 import re
+import threading
 import uuid
 from datetime import UTC, datetime
 from typing import Any
 
 import pandas as pd
 
+from src.agents.idempotency import IdempotencyStore
 from src.channels.notifier import ChannelNotifier
 from src.config import settings
 
 MAX_DISCOUNT_PCT = 30.0
 AUDIT_LOG = settings.artifacts_dir / "action_audit.jsonl"
-_IDEMPOTENCY: set[str] = set()
+_AUDIT_LOCK = threading.Lock()
+_IDEMPOTENCY_STORE: IdempotencyStore | None = None
 _TRUE_CONSENT_VALUES = {"true", "1", "yes", "y", "t"}
 _FALSE_CONSENT_VALUES = {"false", "0", "no", "n", "f"}
 
@@ -136,10 +140,26 @@ def _block_missing_consent(*, actor: str, role: str, model_version: str) -> dict
     }
 
 
+def _get_idempotency_store() -> IdempotencyStore:
+    global _IDEMPOTENCY_STORE
+    if _IDEMPOTENCY_STORE is None:
+        _IDEMPOTENCY_STORE = IdempotencyStore(
+            settings.idempotency_db, settings.idempotency_ttl_seconds
+        )
+    return _IDEMPOTENCY_STORE
+
+
 def _audit(record: dict) -> None:
+    """Append an audit record with thread and file locking for safe concurrency."""
     AUDIT_LOG.parent.mkdir(parents=True, exist_ok=True)
-    with AUDIT_LOG.open("a", encoding="utf-8") as fh:
-        fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+    line = json.dumps(record, ensure_ascii=False) + "\n"
+    with _AUDIT_LOCK, AUDIT_LOG.open("a", encoding="utf-8") as fh:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        try:
+            fh.write(line)
+            fh.flush()
+        finally:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
 
 
 def list_risk_segments(scores: pd.DataFrame | None = None) -> dict:
@@ -164,6 +184,7 @@ def send_coupon_to_risk_segment(
     actor: str = "system",
     role: str = "admin",
     consent: pd.DataFrame | None = None,
+    idempotency_store: IdempotencyStore | None = None,
 ) -> dict:
     """Create and send coupons to consenting high-risk customers.
 
@@ -182,13 +203,7 @@ def send_coupon_to_risk_segment(
         }
 
     key = idempotency_key or f"auto-{uuid.uuid4().hex}"
-    if key in _IDEMPOTENCY:
-        return {
-            "sent": 0,
-            "duplicate": True,
-            "idempotency_key": key,
-            "message": "Duplicate idempotency key; action was already executed.",
-        }
+    store = idempotency_store or _get_idempotency_store()
 
     df = scores if scores is not None else _load_scores()
     if df.empty:
@@ -250,6 +265,14 @@ def send_coupon_to_risk_segment(
             "message": "Action blocked by budget/recipient limits.",
         }
 
+    if not store.consume(key):
+        return {
+            "sent": 0,
+            "duplicate": True,
+            "idempotency_key": key,
+            "message": "Duplicate idempotency key; action was already executed.",
+        }
+
     selected = high_risk.head(allowed)
     notifier = notifier or ChannelNotifier()
     codes: list[str] = []
@@ -266,7 +289,6 @@ def send_coupon_to_risk_segment(
         )
         notifier.send(customer_id, message, channels=[channel])
 
-    _IDEMPOTENCY.add(key)
     _audit(
         {
             "timestamp": datetime.now(UTC).isoformat(),
