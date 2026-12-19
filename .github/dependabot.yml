@@ -27,6 +27,10 @@ updates:
       python-development-minor-patch:
         dependency-type: "development"
         update-types: ["minor", "patch"]
+      python-security-updates:
+        applies-to: "security-updates"
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
@@ -52,6 +56,10 @@ updates:
       frontend-tooling-minor-patch:
         dependency-type: "development"
         update-types: ["minor", "patch"]
+      frontend-security-updates:
+        applies-to: "security-updates"
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
@@ -71,6 +79,10 @@ updates:
       include: "scope"
     groups:
       github-actions-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+      github-actions-security-updates:
+        applies-to: "security-updates"
         patterns: ["*"]
         update-types: ["minor", "patch"]
     ignore:
