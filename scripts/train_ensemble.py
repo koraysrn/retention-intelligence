@@ -55,6 +55,7 @@ from src.models.prepare import (
 )
 from src.models.train import available_model_types, make_model
 from src.monitoring.drift import detect_data_drift
+from src.serving.artifacts import sign_model_artifact
 from src.utils.mlflow_logger import log_to_mlflow_safely
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
@@ -637,6 +638,7 @@ def main() -> None:
 
     args.out.mkdir(parents=True, exist_ok=True)
     dump(serving_model, args.out / "pipeline.joblib")
+    sign_model_artifact(args.out / "pipeline.joblib")
     shap_df.to_csv(args.out / "shap_importance.csv", index=False)
     (args.out / "explanations.json").write_text(
         json.dumps(explanations, ensure_ascii=False), encoding="utf-8"
@@ -653,6 +655,8 @@ def main() -> None:
         version,
         [
             "pipeline.joblib",
+            "pipeline.joblib.sha256",
+            "pipeline.joblib.sig",
             "metrics.json",
             "serving_config.json",
             "shap_importance.csv",

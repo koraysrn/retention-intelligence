@@ -71,6 +71,7 @@ class Settings(BaseSettings):
     api_key_hashes: str = ""
     session_secret: str = _DEV_SESSION_SECRET
     session_ttl_seconds: int = 8 * 60 * 60
+    artifact_signing_key: str = "dev-artifact-signing-key"
 
     # Rate limiting and request limits (in-process prototype defaults).
     rate_limit_per_minute: int = 1000
@@ -98,10 +99,17 @@ class Settings(BaseSettings):
                 self.api_key,
                 self.api_read_key,
                 self.session_secret,
-            } & {_DEV_ADMIN_KEY, _DEV_READ_KEY, _DEV_SESSION_SECRET}
+                self.artifact_signing_key,
+            } & {
+                _DEV_ADMIN_KEY,
+                _DEV_READ_KEY,
+                _DEV_SESSION_SECRET,
+                "dev-artifact-signing-key",
+            }
             if insecure or not self.api_key or not self.api_read_key or not self.session_secret:
                 raise ValueError(
-                    "Production requires non-default API_KEY, API_READ_KEY and SESSION_SECRET"
+                    "Production requires non-default API_KEY, API_READ_KEY, "
+                    "SESSION_SECRET and ARTIFACT_SIGNING_KEY"
                 )
             if not self.api_key_hashes:
                 raise ValueError(

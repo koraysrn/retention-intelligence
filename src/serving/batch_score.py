@@ -65,12 +65,15 @@ def assign_risk_tier(
 
 
 def load_model(model_path: Path | str | None = None):
-    """Load the persisted sklearn pipeline."""
+    """Load the persisted sklearn pipeline after checksum/signature verification."""
     from joblib import load
+
+    from src.serving.artifacts import verify_model_artifact
 
     path = Path(model_path or DEFAULT_MODEL_PATH)
     if not path.exists():
         raise FileNotFoundError(f"Model not found: {path}")
+    verify_model_artifact(path)
     return load(path)
 
 

@@ -80,6 +80,7 @@ def test_production_rejects_default_keys() -> None:
         api_read_key="prod-read-secret",
         session_secret="prod-session-secret",
         api_key_hashes=f"k1:admin:{hash_api_key('rotated-admin')}",
+        artifact_signing_key="prod-artifact-signing-key",
     )
     assert secure.environment == "prod"
 

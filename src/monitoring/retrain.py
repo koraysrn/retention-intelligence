@@ -71,6 +71,8 @@ def _promote_candidate(candidate_dir: Path, target_dir: Path) -> str | None:
     target_dir.mkdir(parents=True, exist_ok=True)
     for name in (
         "pipeline.joblib",
+        "pipeline.joblib.sha256",
+        "pipeline.joblib.sig",
         "metrics.json",
         "serving_config.json",
         "shap_importance.csv",
@@ -84,6 +86,8 @@ def _promote_candidate(candidate_dir: Path, target_dir: Path) -> str | None:
     version_dir.mkdir(parents=True, exist_ok=True)
     for name in (
         "pipeline.joblib",
+        "pipeline.joblib.sha256",
+        "pipeline.joblib.sig",
         "metrics.json",
         "serving_config.json",
         "shap_importance.csv",
