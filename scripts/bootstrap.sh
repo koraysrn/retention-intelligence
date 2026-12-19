@@ -46,10 +46,10 @@ for pkg in lightgbm xgboost shap imbalanced-learn httpx2; do
     echo "WARNING: optional package $pkg could not be installed; code falls back where possible."
 done
 
-# dbt pins must match pyproject.toml. dbt-core 1.12.7 pins a mashumaro version
+# dbt pins must match pyproject.toml. dbt-core 1.12.8 pins a mashumaro version
 # that needs upgrading on Python 3.15 (install dbt first, then upgrade mashumaro).
 if ! "$PY" -c "import dbt.cli.main" >/dev/null 2>&1; then
-  if "$PY" -m pip install --only-binary=:all: "dbt-core==1.12.7" "dbt-duckdb==1.11.1"; then
+  if "$PY" -m pip install --only-binary=:all: "dbt-core==1.12.8" "dbt-duckdb==1.12.0"; then
     "$PY" -m pip install --only-binary=:all: --no-deps "mashumaro>=3.18" || true
     "$PY" -c "import dbt.cli.main" >/dev/null 2>&1 || \
       echo "WARNING: dbt is installed but not importable on this Python."
