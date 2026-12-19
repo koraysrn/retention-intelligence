@@ -161,6 +161,14 @@ Development API keys come from `.env.example`:
 
 Replace these values outside a local prototype.
 
+The dashboard uses same-origin session authentication: `POST /api/session` exchanges an
+API key for a signed HttpOnly cookie, and all frontend fetches send credentials
+automatically. No API key is stored in `localStorage`. For local frontend development,
+`frontend/vite.config.ts` proxies `/api` and `/predict` to the API and injects
+`X-API-Key` server-side from the repository `.env` (`API_KEY`), so the key never enters
+the browser bundle. In production, place the built dashboard behind an API gateway that
+terminates authentication or forwards authenticated session cookies.
+
 ---
 
 ## Usage

@@ -61,6 +61,7 @@ class Settings(BaseSettings):
     serving_port: int = 8010
     api_key: str = "dev-admin-key"
     api_read_key: str = "dev-read-key"
+    session_secret: str = "dev-session-secret-change-me"
 
     # Action safety limits
     action_budget_limit: float = 10_000.0

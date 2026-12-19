@@ -1,6 +1,15 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { CSSProperties, FormEvent, ReactNode } from "react";
-import { getCustomer, getInsights, getPopulation, getSummary, sendChat } from "./api";
+import {
+  createSession,
+  errorMessage,
+  getCustomer,
+  getInsights,
+  getPopulation,
+  getSummary,
+  isUnauthorized,
+  sendChat,
+} from "./api";
 import type {
   ChatMessage,
   CustomerProfile,
@@ -369,14 +378,53 @@ export default function App() {
   ]);
   const [chatInput, setChatInput] = useState("");
   const [typing, setTyping] = useState(false);
+  const [dashboardError, setDashboardError] = useState("");
+  const [authRequired, setAuthRequired] = useState(false);
+  const [apiKeyInput, setApiKeyInput] = useState("");
+  const [signingIn, setSigningIn] = useState(false);
+
+  const loadDashboard = useCallback(async () => {
+    setDashboardError("");
+    try {
+      const [summaryRes, insightsRes, populationRes] = await Promise.all([
+        getSummary(),
+        getInsights(),
+        getPopulation(),
+      ]);
+      setSummary(summaryRes);
+      setInsights(insightsRes.insights ?? []);
+      setPopulation(populationRes);
+      setAuthRequired(false);
+    } catch (err) {
+      setAuthRequired(isUnauthorized(err));
+      setDashboardError(errorMessage(err, "Failed to load dashboard data."));
+    }
+  }, []);
 
   useEffect(() => {
-    getSummary().then(setSummary).catch(() => undefined);
-    getInsights()
-      .then((r) => setInsights(r.insights ?? []))
-      .catch(() => undefined);
-    getPopulation().then(setPopulation).catch(() => undefined);
-  }, []);
+    void loadDashboard();
+  }, [loadDashboard]);
+
+  const signIn = async (e: FormEvent) => {
+    e.preventDefault();
+    const key = apiKeyInput.trim();
+    if (!key) {
+      setDashboardError("Please enter an API key.");
+      return;
+    }
+    setSigningIn(true);
+    setDashboardError("");
+    try {
+      await createSession(key);
+      setApiKeyInput("");
+      await loadDashboard();
+    } catch (err) {
+      setAuthRequired(true);
+      setDashboardError(errorMessage(err, "Sign-in failed."));
+    } finally {
+      setSigningIn(false);
+    }
+  };
 
   const analyzeCustomer = async (e: FormEvent) => {
     e.preventDefault();
@@ -391,9 +439,10 @@ export default function App() {
     try {
       const profile = await getCustomer(id);
       setCustomer(profile);
-    } catch {
+    } catch (err) {
       setCustomer(null);
-      setCustomerError("Customer not found or an error occurred.");
+      if (isUnauthorized(err)) setAuthRequired(true);
+      setCustomerError(errorMessage(err, "Customer not found or an error occurred."));
     } finally {
       setLoadingCustomer(false);
     }
@@ -409,10 +458,14 @@ export default function App() {
     try {
       const res = await sendChat(text, customer ? customer.customer_id : null);
       setMessages((prev) => [...prev, { role: "bot", text: res.reply }]);
-    } catch {
+    } catch (err) {
+      if (isUnauthorized(err)) setAuthRequired(true);
       setMessages((prev) => [
         ...prev,
-        { role: "bot", text: "Something went wrong, please try again." },
+        {
+          role: "bot",
+          text: errorMessage(err, "Something went wrong, please try again."),
+        },
       ]);
     } finally {
       setTyping(false);
@@ -427,12 +480,16 @@ export default function App() {
       .then((res) =>
         setMessages((prev) => [...prev, { role: "bot", text: res.reply }])
       )
-      .catch(() =>
+      .catch((err) => {
+        if (isUnauthorized(err)) setAuthRequired(true);
         setMessages((prev) => [
           ...prev,
-          { role: "bot", text: "Something went wrong, please try again." },
-        ])
-      )
+          {
+            role: "bot",
+            text: errorMessage(err, "Something went wrong, please try again."),
+          },
+        ]);
+      })
       .finally(() => setTyping(false));
   };
 
@@ -703,6 +760,75 @@ export default function App() {
             gap: 16,
           }}
         >
+          {dashboardError ? (
+            <Card style={{ borderColor: colors.high, background: "#fef2f2" }}>
+              <div style={{ color: colors.high, fontSize: "0.88rem", fontWeight: 600 }}>
+                {dashboardError}
+              </div>
+              {authRequired ? (
+                <form
+                  onSubmit={signIn}
+                  style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}
+                >
+                  <input
+                    type="password"
+                    value={apiKeyInput}
+                    onChange={(e) => setApiKeyInput(e.target.value)}
+                    placeholder="API key"
+                    aria-label="API key"
+                    style={{
+                      flex: 1,
+                      minWidth: 200,
+                      padding: "9px 12px",
+                      border: `1px solid ${colors.border}`,
+                      borderRadius: 10,
+                      fontSize: "0.86rem",
+                      fontFamily: font,
+                      color: colors.text,
+                      outline: "none",
+                      background: "#fff",
+                    }}
+                  />
+                  <button
+                    type="submit"
+                    disabled={signingIn}
+                    style={{
+                      background: colors.primary,
+                      color: "#fff",
+                      border: 0,
+                      borderRadius: 10,
+                      padding: "0 16px",
+                      fontWeight: 600,
+                      fontSize: "0.86rem",
+                      cursor: signingIn ? "wait" : "pointer",
+                      fontFamily: font,
+                    }}
+                  >
+                    {signingIn ? "Signing in..." : "Sign in"}
+                  </button>
+                </form>
+              ) : (
+                <button
+                  onClick={() => void loadDashboard()}
+                  style={{
+                    marginTop: 10,
+                    background: colors.primary,
+                    color: "#fff",
+                    border: 0,
+                    borderRadius: 10,
+                    padding: "8px 16px",
+                    fontWeight: 600,
+                    fontSize: "0.84rem",
+                    cursor: "pointer",
+                    fontFamily: font,
+                  }}
+                >
+                  Retry
+                </button>
+              )}
+            </Card>
+          ) : null}
+
           {/* KPIs */}
           <section
             style={{
@@ -1140,7 +1266,7 @@ export default function App() {
               <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                 {insights.length === 0 ? (
                   <div style={{ color: colors.muted, fontSize: "0.86rem" }}>
-                    Loading insights…
+                    {dashboardError ? "Insights unavailable." : "Loading insights…"}
                   </div>
                 ) : (
                   insights.map((ins, i) => (

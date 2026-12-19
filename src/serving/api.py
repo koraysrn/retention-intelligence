@@ -6,13 +6,17 @@ panel. A gateway + authentication is added in enterprise deployments.
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
 import json
 import logging
+import time
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Cookie, Depends, FastAPI, Header, HTTPException, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -45,15 +49,64 @@ _MODEL_OUTPUTS = None
 _EXPLANATIONS = None
 
 
-def require_auth(x_api_key: str | None = Header(default=None, alias="X-API-Key")) -> dict:
-    """API-key authentication + role resolution (prototype RBAC)."""
-    if not x_api_key:
-        raise HTTPException(status_code=401, detail="Missing X-API-Key header")
-    if x_api_key == settings.api_key:
-        return {"role": "admin", "key": x_api_key}
-    if x_api_key == settings.api_read_key:
-        return {"role": "read", "key": x_api_key}
-    raise HTTPException(status_code=401, detail="Invalid API key")
+SESSION_COOKIE = "ri_session"
+SESSION_TTL_SECONDS = 8 * 60 * 60
+_VALID_ROLES = {"admin", "read"}
+
+
+def _role_for_key(api_key: str | None) -> str | None:
+    if not api_key:
+        return None
+    if hmac.compare_digest(api_key, settings.api_key):
+        return "admin"
+    if hmac.compare_digest(api_key, settings.api_read_key):
+        return "read"
+    return None
+
+
+def _session_signature(role: str, issued_at: int) -> str:
+    payload = f"{role}:{issued_at}".encode()
+    return hmac.new(settings.session_secret.encode(), payload, hashlib.sha256).hexdigest()
+
+
+def _create_session_token(role: str) -> str:
+    issued_at = int(time.time())
+    signature = _session_signature(role, issued_at)
+    raw = f"{role}:{issued_at}:{signature}".encode()
+    return base64.urlsafe_b64encode(raw).decode()
+
+
+def _read_session_token(token: str) -> str | None:
+    try:
+        raw = base64.urlsafe_b64decode(token.encode()).decode()
+        role, issued_at_raw, signature = raw.rsplit(":", 2)
+        issued_at = int(issued_at_raw)
+    except Exception:  # noqa: BLE001
+        return None
+    if role not in _VALID_ROLES or time.time() - issued_at > SESSION_TTL_SECONDS:
+        return None
+    expected = _session_signature(role, issued_at)
+    if not hmac.compare_digest(signature, expected):
+        return None
+    return role
+
+
+def require_auth(
+    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+    ri_session: str | None = Cookie(default=None, alias=SESSION_COOKIE),
+) -> dict:
+    """API-key or signed HttpOnly session cookie authentication (prototype RBAC)."""
+    if x_api_key:
+        role = _role_for_key(x_api_key)
+        if role is None:
+            raise HTTPException(status_code=401, detail="Invalid API key")
+        return {"role": role, "auth": "api_key"}
+    if ri_session:
+        role = _read_session_token(ri_session)
+        if role is None:
+            raise HTTPException(status_code=401, detail="Invalid or expired session")
+        return {"role": role, "auth": "session"}
+    raise HTTPException(status_code=401, detail="Missing X-API-Key header")
 
 
 def require_admin(auth: dict = Depends(require_auth)) -> dict:
@@ -162,6 +215,10 @@ class ChatResponse(BaseModel):
     reply: str
 
 
+class SessionResponse(BaseModel):
+    role: str
+
+
 @app.get("/")
 def index() -> FileResponse:
     return FileResponse(FRONTEND_DIST / "index.html")
@@ -169,6 +226,42 @@ def index() -> FileResponse:
 
 @app.get("/health")
 def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@app.post("/api/session", response_model=SessionResponse)
+def create_session(
+    response: Response,
+    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+) -> SessionResponse:
+    """Exchange an API key for a signed, HttpOnly same-origin session cookie."""
+    if not x_api_key:
+        raise HTTPException(status_code=401, detail="Missing X-API-Key header")
+    role = _role_for_key(x_api_key)
+    if role is None:
+        raise HTTPException(status_code=401, detail="Invalid API key")
+    response.set_cookie(
+        key=SESSION_COOKIE,
+        value=_create_session_token(role),
+        max_age=SESSION_TTL_SECONDS,
+        httponly=True,
+        samesite="strict",
+        secure=settings.environment == "prod",
+        path="/",
+    )
+    return SessionResponse(role=role)
+
+
+@app.get("/api/session", response_model=SessionResponse)
+def get_session(auth: dict = Depends(require_auth)) -> SessionResponse:
+    """Return the authenticated role for the current session."""
+    return SessionResponse(role=auth["role"])
+
+
+@app.delete("/api/session")
+def delete_session(response: Response) -> dict[str, str]:
+    """Clear the same-origin session cookie."""
+    response.delete_cookie(SESSION_COOKIE, path="/")
     return {"status": "ok"}
 
 
