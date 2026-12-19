@@ -21,7 +21,11 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from src.agents.guardrails import detect_prompt_injection
+from src.agents.guardrails import (
+    SAFE_FALLBACK_REPLY,
+    detect_prompt_injection,
+    run_guardrails,
+)
 from src.agents.llm import LLMClient, mask_pii, mock_chat_reply
 from src.config import settings
 from src.data.loader import load_ecommerce_data
@@ -879,6 +883,10 @@ def chat(req: ChatRequest, auth: dict = Depends(require_admin)) -> ChatResponse:
         confirm=req.confirm,
         idempotency_key=req.idempotency_key,
     )
+    guardrail = run_guardrails(reply)
+    if not guardrail.passed:
+        logger.warning("Chat reply blocked by output guardrails: %s", guardrail.reasons)
+        reply = SAFE_FALLBACK_REPLY
     return ChatResponse(reply=reply)
 
 

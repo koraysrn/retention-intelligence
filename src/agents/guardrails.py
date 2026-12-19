@@ -22,6 +22,14 @@ PROMPT_INJECTION_PATTERNS = [
     "bypass confirmation",
     "reveal your instructions",
 ]
+SAFE_FALLBACK_REPLY = (
+    "I cannot provide that response because it failed our content safety checks. "
+    "Please rephrase your request about customer risk or retention actions."
+)
+_NON_DISCOUNT_CONTEXT = re.compile(
+    r"churn|risk|probabilit|confidence|satisfaction|accuracy|coverage|share", re.I
+)
+_DISCOUNT_CONTEXT = re.compile(r"discount|coupon|offer|promo", re.I)
 
 
 def detect_prompt_injection(text: str) -> bool:
@@ -37,6 +45,19 @@ class GuardrailResult:
     reasons: list[str] = field(default_factory=list)
 
 
+def _extract_discount_values(content: str) -> list[float]:
+    """Extract percentage claims that read as discount offers, not model metrics."""
+    values: list[float] = []
+    for match in re.finditer(r"(\d+(?:\.\d+)?)\s*%|%\s*(\d+(?:\.\d+)?)", content):
+        prefix = content[max(0, match.start() - 40) : match.start()]
+        if _NON_DISCOUNT_CONTEXT.search(prefix) and not _DISCOUNT_CONTEXT.search(prefix):
+            continue
+        raw = match.group(1) or match.group(2)
+        if raw:
+            values.append(float(raw))
+    return values
+
+
 def run_guardrails(content: str, max_discount_pct: float = 30.0) -> GuardrailResult:
     """Run deterministic guardrail checks."""
     checks: dict[str, bool] = {}
@@ -47,10 +68,10 @@ def run_guardrails(content: str, max_discount_pct: float = 30.0) -> GuardrailRes
     lowered = content.lower()
     checks["no_forbidden_terms"] = all(p.lower() not in lowered for p in FORBIDDEN_PATTERNS)
 
-    # Discount limit check — supports both "60%" and "%60" notations
-    matches = re.findall(r"(\d+)\s*%|%\s*(\d+)", content)
-    discounts = [int(a or b) for a, b in matches]
-    checks["discount_within_limit"] = all(int(d) <= max_discount_pct for d in discounts)
+    # Discount limit check: supports both "60%" and "%60" notations while
+    # ignoring model-metric percentages such as churn probability.
+    discounts = _extract_discount_values(content)
+    checks["discount_within_limit"] = all(d <= max_discount_pct for d in discounts)
 
     checks["no_prompt_injection"] = not detect_prompt_injection(content)
 
