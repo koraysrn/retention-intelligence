@@ -182,6 +182,74 @@ def test_send_coupon_invalid_validity_raises() -> None:
         send_coupon_to_risk_segment(15, 0, scores=_scores())
 
 
+def test_send_coupon_rejects_invalid_channel(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(actions, "AUDIT_LOG", tmp_path / "audit.jsonl")
+    notifier = ChannelNotifier(enabled_channels=["email"])
+    result = send_coupon_to_risk_segment(
+        discount_pct=15,
+        validity_days=7,
+        channel="fax",
+        notifier=notifier,
+        scores=_scores(),
+        confirm=True,
+        idempotency_key="invalid-channel",
+    )
+    assert result["sent"] == 0
+    assert result["blocked_reason"] == "invalid_channel"
+    assert "Invalid channel" in result["message"]
+    assert len(notifier.sent) == 0
+    tool_result = execute_tool(
+        "send_coupon_to_risk_segment",
+        {"discount_pct": 15, "validity_days": 7, "channel": "fax", "confirm": True},
+        scores=_scores(),
+        confirm=True,
+    )
+    assert tool_result["sent"] == 0
+    assert tool_result["blocked_reason"] == "invalid_channel"
+
+
+def test_send_count_uses_actual_delivery_records(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(actions, "AUDIT_LOG", tmp_path / "audit.jsonl")
+    notifier = ChannelNotifier(enabled_channels=["sms"])
+    result = send_coupon_to_risk_segment(
+        discount_pct=15,
+        validity_days=7,
+        channel="email",
+        notifier=notifier,
+        scores=_scores(),
+        confirm=True,
+        idempotency_key="no-delivery",
+    )
+    assert result["sent"] == 0
+    assert result["coupon_codes"] == []
+    assert result["total_sent"] == 0
+
+
+def test_high_risk_customers_sorted_by_probability(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(actions, "AUDIT_LOG", tmp_path / "audit.jsonl")
+    scores = pd.DataFrame(
+        {
+            "customer_id": ["C1", "C2", "C3", "C4"],
+            "churn_probability": [0.80, 0.95, 0.50, 0.20],
+            "risk_tier": ["high", "high", "medium", "low"],
+            "marketing_opt_in": [True, True, True, False],
+            "model_version": ["test-v1"] * 4,
+        }
+    )
+    notifier = ChannelNotifier(enabled_channels=["email"])
+    result = send_coupon_to_risk_segment(
+        discount_pct=15,
+        validity_days=7,
+        notifier=notifier,
+        scores=scores,
+        confirm=True,
+        idempotency_key="sorted-risk",
+        max_recipients=1,
+    )
+    assert result["sent"] == 1
+    assert notifier.sent[0].customer_id == "C2"
+
+
 def test_list_risk_segments() -> None:
     result = list_risk_segments(scores=_scores())
     assert result["available"] is True

@@ -24,7 +24,7 @@ from typing import Any
 import pandas as pd
 
 from src.agents.idempotency import IdempotencyStore
-from src.channels.notifier import ChannelNotifier
+from src.channels.notifier import VALID_CHANNELS, ChannelNotifier
 from src.config import settings
 
 MAX_DISCOUNT_PCT = 30.0
@@ -195,6 +195,23 @@ def send_coupon_to_risk_segment(
         raise ValueError(f"Discount must be between 0-%{MAX_DISCOUNT_PCT:.0f}")
     if validity_days <= 0:
         raise ValueError("validity_days must be positive")
+    if channel not in VALID_CHANNELS:
+        _audit(
+            {
+                "timestamp": datetime.now(UTC).isoformat(),
+                "actor": actor,
+                "role": role,
+                "action": "send_coupon_to_risk_segment",
+                "sent": 0,
+                "blocked_reason": "invalid_channel",
+                "channel": channel,
+            }
+        )
+        return {
+            "sent": 0,
+            "blocked_reason": "invalid_channel",
+            "message": f"Invalid channel '{channel}'; expected one of {', '.join(VALID_CHANNELS)}.",
+        }
     if not confirm:
         return {
             "sent": 0,
@@ -238,6 +255,11 @@ def send_coupon_to_risk_segment(
         high_risk = high_risk[high_risk["customer_id"].isin(consent_ids)]
         consent_source = "customer_source"
 
+    if "churn_probability" in high_risk.columns:
+        high_risk = high_risk.sort_values(
+            by=["churn_probability", "customer_id"], ascending=[False, True]
+        )
+
     budget = settings.action_budget_limit if budget_limit is None else float(budget_limit)
     limit = settings.action_max_recipients if max_recipients is None else int(max_recipients)
     coupon_cost = (
@@ -277,17 +299,20 @@ def send_coupon_to_risk_segment(
     notifier = notifier or ChannelNotifier()
     codes: list[str] = []
     sent_ids: list[str] = []
+    sent_count = 0
 
     for customer_id in selected["customer_id"].astype(str):
         code = f"COUPON-{uuid.uuid4().hex[:8].upper()}"
-        codes.append(code)
-        sent_ids.append(customer_id)
         message = (
             f"Your exclusive {discount_pct:g}% discount coupon: {code} "
             f"(valid for {validity_days} days). Use it on the items you last viewed "
             "or left in your cart."
         )
-        notifier.send(customer_id, message, channels=[channel])
+        records = notifier.send(customer_id, message, channels=[channel])
+        if records:
+            codes.append(code)
+            sent_ids.append(customer_id)
+            sent_count += len(records)
 
     _audit(
         {
@@ -299,7 +324,7 @@ def send_coupon_to_risk_segment(
             "discount_pct": float(discount_pct),
             "validity_days": int(validity_days),
             "channel": channel,
-            "sent": int(len(sent_ids)),
+            "sent": int(sent_count),
             "budget_limit": budget,
             "cost_per_coupon": coupon_cost,
             "consent_source": consent_source,
@@ -309,7 +334,7 @@ def send_coupon_to_risk_segment(
     )
 
     return {
-        "sent": int(len(sent_ids)),
+        "sent": int(sent_count),
         "discount_pct": float(discount_pct),
         "validity_days": int(validity_days),
         "channel": channel,
@@ -326,10 +351,19 @@ def send_coupon_to_risk_segment(
 def execute_tool(name: str, arguments: dict, **kwargs: Any) -> dict:
     """Translate a tool name and its arguments into a concrete action."""
     if name == "send_coupon_to_risk_segment":
+        channel = str(arguments.get("channel", "email"))
+        if channel not in VALID_CHANNELS:
+            return {
+                "sent": 0,
+                "blocked_reason": "invalid_channel",
+                "message": (
+                    f"Invalid channel '{channel}'; expected one of {', '.join(VALID_CHANNELS)}."
+                ),
+            }
         return send_coupon_to_risk_segment(
             discount_pct=float(arguments.get("discount_pct", 15)),
             validity_days=int(arguments.get("validity_days", 7)),
-            channel=str(arguments.get("channel", "email")),
+            channel=channel,
             notifier=kwargs.get("notifier"),
             scores=kwargs.get("scores"),
             confirm=bool(kwargs.get("confirm", False)),
