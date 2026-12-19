@@ -31,8 +31,10 @@ from src.config import settings
 from src.data.loader import load_ecommerce_data
 from src.serving.batch_score import (
     DEFAULT_MODEL_PATH,
+    DEFAULT_SERVING_CONFIG,
     assign_risk_tier,
     load_model,
+    load_serving_config,
 )
 from src.serving.middleware import HardeningMiddleware, configure_cors, parse_cors_origins
 
@@ -50,6 +52,7 @@ if FRONTEND_DIST.exists():
     app.mount("/static", StaticFiles(directory=FRONTEND_DIST), name="static")
 
 _MODEL = None
+_SERVING_CONFIG = None
 _PROFILES = None
 _SCORES = None
 _MODEL_OUTPUTS = None
@@ -223,15 +226,28 @@ def get_model():
     return _MODEL
 
 
+def get_serving_config() -> dict:
+    """Load and cache the serving contract (thresholds, version, feature schema)."""
+    global _SERVING_CONFIG
+    if _SERVING_CONFIG is None:
+        _SERVING_CONFIG = load_serving_config(DEFAULT_SERVING_CONFIG)
+    return _SERVING_CONFIG
+
+
 class CustomerRequest(BaseModel):
     customer_id: str
     features: dict[str, Any]
+    model_version: str | None = None
 
 
 class RiskResponse(BaseModel):
     customer_id: str
     churn_probability: float
     risk_tier: str
+    model_version: str
+    threshold: float
+    medium_risk: float
+    high_risk: float
 
 
 class ChatRequest(BaseModel):
@@ -298,12 +314,39 @@ def delete_session(response: Response) -> dict[str, str]:
 
 @app.post("/predict", response_model=RiskResponse, dependencies=[Depends(require_auth)])
 def predict(req: CustomerRequest) -> RiskResponse:
-    """Compute the instantaneous churn probability."""
+    """Compute instantaneous churn probability using the serving config contract."""
+    config = get_serving_config()
+    schema = list(config.get("feature_schema") or [])
+    missing = [column for column in schema if column not in req.features]
+    if missing:
+        raise HTTPException(
+            status_code=422,
+            detail={"message": "Missing required feature columns", "missing": missing},
+        )
+    model_version = str(config.get("model_version", "unknown"))
+    if req.model_version is not None and req.model_version != model_version:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"Model version mismatch: request={req.model_version}, serving={model_version}"
+            ),
+        )
+    features = {column: req.features[column] for column in schema} if schema else dict(req.features)
     model = get_model()
-    x = pd.DataFrame([req.features])
+    x = pd.DataFrame([features])
     proba = float(model.predict_proba(x)[:, 1][0])
-    tier = str(assign_risk_tier(pd.Series([proba])).iloc[0])
-    return RiskResponse(customer_id=req.customer_id, churn_probability=proba, risk_tier=tier)
+    medium_risk = float(config.get("medium_risk", 0.40))
+    high_risk = float(config.get("high_risk", 0.70))
+    tier = str(assign_risk_tier(pd.Series([proba]), medium_risk, high_risk).iloc[0])
+    return RiskResponse(
+        customer_id=req.customer_id,
+        churn_probability=proba,
+        risk_tier=tier,
+        model_version=model_version,
+        threshold=float(config.get("threshold", 0.5)),
+        medium_risk=medium_risk,
+        high_risk=high_risk,
+    )
 
 
 @app.get("/api/summary", dependencies=[Depends(require_auth)])
@@ -752,9 +795,9 @@ def _customer_profile(customer_id: str, role: str = "admin") -> dict:
     return profile
 
 
-@app.get("/api/predict/{customer_id}")
-def predict_customer(customer_id: str, auth: dict = Depends(require_auth)) -> dict:
-    """Return the real-time risk score for a customer id."""
+@app.get("/api/batch-score/{customer_id}")
+def batch_score_customer(customer_id: str, auth: dict = Depends(require_auth)) -> dict:
+    """Return the stored batch risk score for a customer id."""
     profile = _customer_profile(customer_id, role=auth["role"])
     return {
         "customer_id": profile["customer_id"],
@@ -763,6 +806,12 @@ def predict_customer(customer_id: str, auth: dict = Depends(require_auth)) -> di
         "country": profile["country"],
         "total_spend_usd": profile["total_spend_usd"],
     }
+
+
+@app.get("/api/predict/{customer_id}", deprecated=True)
+def predict_customer(customer_id: str, auth: dict = Depends(require_auth)) -> dict:
+    """Deprecated alias for /api/batch-score; returns the stored batch score."""
+    return batch_score_customer(customer_id, auth)
 
 
 @app.get("/api/customers/{customer_id}")
