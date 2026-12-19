@@ -112,3 +112,33 @@ def test_pre_commit_gitleaks_revision_exists_in_workflow() -> None:
     config = yaml.safe_load((ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8"))
     gitleaks_repo = [repo for repo in config["repos"] if "gitleaks" in repo["repo"]][0]
     assert gitleaks_repo["rev"] == "v8.30.1"
+
+
+def test_dependabot_auto_merge_script_runs_as_file(tmp_path) -> None:
+    import json
+    import subprocess
+    import sys
+
+    payload = {
+        "author": {"login": "dependabot[bot]"},
+        "labels": [{"name": "dependencies"}],
+        "title": "Bump foo from 2.0.0 to 3.0.0",
+        "body": "",
+        "url": "https://github.com/example/repo/pull/1",
+    }
+    pr_path = tmp_path / "pr.json"
+    pr_path.write_text(json.dumps(payload), encoding="utf-8")
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts" / "dependabot_auto_merge.py"),
+            "--pr-json",
+            str(pr_path),
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert '"allowed": false' in proc.stdout

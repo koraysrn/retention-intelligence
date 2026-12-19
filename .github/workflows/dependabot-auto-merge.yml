@@ -27,6 +27,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          PYTHONPATH: .
         run: |
           gh pr view "$PR_NUMBER" --json author,title,body,labels,url > pr.json
           python3 scripts/dependabot_auto_merge.py --pr-json pr.json
