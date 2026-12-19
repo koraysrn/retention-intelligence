@@ -59,3 +59,56 @@ def test_dependabot_policy_reviews_security_updates() -> None:
     policy = (ROOT / "docs" / "branch_protection.md").read_text(encoding="utf-8")
     assert "Security updates are grouped separately" in policy
     assert "manual" in policy.lower()
+    workflow = (ROOT / ".github" / "workflows" / "dependabot-auto-merge.yml").read_text(
+        encoding="utf-8"
+    )
+    assert "pull_request:" in workflow
+    assert "pull_request_target" not in workflow
+    assert "dependabot_auto_merge.py" in workflow
+
+
+def test_dependabot_auto_merge_policy_fallback() -> None:
+    from scripts.dependabot_auto_merge import apply_decision
+
+    class Result:
+        def __init__(self, returncode: int) -> None:
+            self.returncode = returncode
+
+    pr = {
+        "author": {"login": "dependabot[bot]"},
+        "labels": [{"name": "dependencies"}],
+        "title": "Bump foo from 1.2.3 to 1.2.4",
+        "body": "",
+        "url": "https://github.com/example/repo/pull/1",
+    }
+    blocked = apply_decision(
+        pr,
+        run=lambda *args, **kwargs: Result(1),
+    )
+    assert blocked["approved"] is False
+    assert blocked["fallback"] == "manual_approval_required"
+    major = dict(pr, title="Bump foo from 2.0.0 to 3.0.0")
+    skipped = apply_decision(
+        major,
+        run=lambda *args, **kwargs: Result(0),
+    )
+    assert skipped["decision"]["allowed"] is False
+    assert skipped["approved"] is False
+
+
+def test_security_workflow_audits_on_supported_python() -> None:
+    security = (ROOT / ".github" / "workflows" / "security.yml").read_text(encoding="utf-8")
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    for text in (security, ci):
+        assert "uvx --python 3.12 pip-audit" in text
+        assert "gitleaks:v8.30.1" in text
+        assert "gitleaks:v8.28" not in text
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert "setuptools>=78.1.1" in dockerfile
+    assert "site-packages/pip" in dockerfile
+
+
+def test_pre_commit_gitleaks_revision_exists_in_workflow() -> None:
+    config = yaml.safe_load((ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8"))
+    gitleaks_repo = [repo for repo in config["repos"] if "gitleaks" in repo["repo"]][0]
+    assert gitleaks_repo["rev"] == "v8.30.1"
