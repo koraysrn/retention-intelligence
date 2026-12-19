@@ -32,6 +32,7 @@ from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 from src.config import settings
+from src.serving.artifacts import sign_model_artifact
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 logger = logging.getLogger(__name__)
@@ -385,6 +386,8 @@ def main() -> None:
         OUT_DIR / "segmentation.joblib",
     )
     dump(cart_pipe, OUT_DIR / "cart_abandon_pipeline.joblib")
+    sign_model_artifact(OUT_DIR / "segmentation.joblib")
+    sign_model_artifact(OUT_DIR / "cart_abandon_pipeline.joblib")
 
     out = pd.DataFrame(
         {

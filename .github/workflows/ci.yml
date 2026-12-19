@@ -63,6 +63,7 @@ jobs:
           .venv/bin/python -m scripts.build_features
           .venv/bin/python -m scripts.train_ensemble
           .venv/bin/python -m src.serving.batch_score
+          .venv/bin/python -m scripts.train_customer_models
       - name: Pytest
         run: .venv/bin/pytest --cov=src --cov-report=xml
       - name: Scripts coverage

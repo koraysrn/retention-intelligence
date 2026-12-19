@@ -18,6 +18,8 @@ from scripts import (
     train_ensemble,
 )
 
+ROOT = Path(__file__).resolve().parents[1]
+
 
 def test_audit_versions_fetch_json_and_main(monkeypatch, capsys) -> None:
     payload = {"info": {"version": "1.2.3", "requires_python": ">=3.12"}}
@@ -101,6 +103,33 @@ def test_train_ensemble_helpers(tmp_path) -> None:
     assert version_dir.exists()
     assert (out_dir / "current").is_symlink()
     assert train_ensemble._git_sha()
+
+
+def test_customer_models_pipeline_is_wired_into_make_and_ci() -> None:
+    makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
+    assert "customer-models:" in makefile
+    pipeline_section = makefile.split("pipeline:", 1)[1].split("\n\n", 1)[0]
+    assert "scripts.train_customer_models" in pipeline_section
+    workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert "scripts.train_customer_models" in workflow
+    script = (ROOT / "scripts" / "train_customer_models.py").read_text(encoding="utf-8")
+    assert "sign_model_artifact" in script
+
+
+def test_train_customer_models_math_helpers() -> None:
+    import numpy as np
+    from scripts import train_customer_models as tcm
+
+    params = np.asarray([1.0, 1.0, 1.0, 1.0])
+    x = np.asarray([1.0, 2.0, 3.0])
+    tx = np.asarray([0.5, 1.0, 2.0])
+    t = np.asarray([2.0, 2.0, 2.0])
+    assert np.isfinite(tcm.bg_nbd_loglike(params, x, tx, t))
+    expected = tcm.bg_nbd_expected_transactions(params, 12.0, x, tx, t)
+    assert expected.shape == (3,)
+    assert (expected >= 0).all()
+    assert np.isfinite(tcm.gamma_gamma_loglike(np.asarray([1.0, 1.0, 1.0]), x, x * 10))
+    assert (tcm.gamma_gamma_expected_monetary(np.asarray([1.0, 1.0, 1.0]), x, x * 10) > 0).all()
 
 
 def test_audit_versions_error_paths(monkeypatch) -> None:

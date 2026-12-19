@@ -10,7 +10,7 @@ DBT ?= $(MAMBA_ROOT)/envs/$(ENV_NAME)/bin/dbt
 AS_OF ?=
 HORIZON ?= 90
 
-.PHONY: help setup data ingest dbt-run dbt-test dbt-build features train score \
+.PHONY: help setup data ingest dbt-run dbt-test dbt-build features train customer-models score \
         ab-analyze ab-experiment pipeline test test-scripts lint format typecheck run-api demo \
         infra-up infra-down agents clean-artifacts
 
@@ -42,6 +42,9 @@ features: ## Build as-of features (optional AS_OF=YYYY-MM-DD HORIZON=90)
 train: ## Train the calibrated ensemble (single training path)
 	$(PYTHON) -m scripts.train_ensemble
 
+customer-models: ## Train segmentation, CLV and discount sensitivity outputs
+	$(PYTHON) -m scripts.train_customer_models
+
 score: ## Batch risk scoring (reads serving_config.json)
 	$(PYTHON) -m src.serving.batch_score
 
@@ -58,6 +61,7 @@ pipeline: ## End-to-end: data quality -> ingest -> dbt -> features -> train -> s
 	$(PYTHON) -m scripts.build_features $(if $(AS_OF),--as-of $(AS_OF),) --horizon-days $(HORIZON)
 	$(PYTHON) -m scripts.train_ensemble
 	$(PYTHON) -m src.serving.batch_score
+	$(PYTHON) -m scripts.train_customer_models
 	$(PYTHON) -m scripts.run_ab_experiment
 
 test: ## Run the test suite with coverage
