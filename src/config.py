@@ -68,6 +68,12 @@ class Settings(BaseSettings):
     deepseek_api_key: str = ""
     deepseek_model: str = "deepseek-chat"
     deepseek_base_url: str = "https://api.deepseek.com"
+    llm_timeout_seconds: float = 30.0
+    llm_max_retries: int = 2
+    llm_retry_backoff_seconds: float = 0.25
+    llm_circuit_breaker_threshold: int = 5
+    llm_circuit_breaker_reset_seconds: float = 60.0
+    llm_allow_mock_fallback: bool = True
 
     # Vector database
     postgres_host: str = "localhost"

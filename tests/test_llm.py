@@ -1,7 +1,15 @@
 """LLM provider layer tests."""
 
 import pytest
-from src.agents.llm import LLMClient, LLMResponse, build_email_prompt, mask_pii
+from src.agents.llm import (
+    LLMClient,
+    LLMConfigurationError,
+    LLMProviderError,
+    LLMResponse,
+    UnsupportedToolProviderError,
+    build_email_prompt,
+    mask_pii,
+)
 
 
 def test_mock_provider_returns_template() -> None:
@@ -59,3 +67,109 @@ def test_build_email_prompt_contains_context() -> None:
     assert "Sports products campaign" in user
     assert "recency high" in user
     assert "privacy-compliant" in system
+
+
+def test_provider_timeout_retry_and_fallback_metadata(monkeypatch) -> None:
+    import sys
+    import types
+
+    from src.agents import llm
+
+    monkeypatch.setattr(llm.settings, "openai_api_key", "test-key")
+    attempts = {"count": 0}
+    captured: dict[str, object] = {}
+
+    class FakeCompletions:
+        def create(self, **kwargs):
+            attempts["count"] += 1
+            captured["create_timeout"] = kwargs.get("timeout")
+            if attempts["count"] < 2:
+                raise TimeoutError("provider timeout")
+            message = types.SimpleNamespace(content="ok reply")
+            return types.SimpleNamespace(choices=[types.SimpleNamespace(message=message)])
+
+    class FakeOpenAI:
+        def __init__(self, **kwargs):
+            captured["client_kwargs"] = kwargs
+            self.chat = types.SimpleNamespace(completions=FakeCompletions())
+
+    fake_module = types.SimpleNamespace(OpenAI=FakeOpenAI)
+    monkeypatch.setitem(sys.modules, "openai", fake_module)
+    client = LLMClient(
+        provider="openai",
+        timeout_seconds=7.5,
+        max_retries=2,
+        retry_backoff_seconds=0,
+        allow_mock_fallback=False,
+    )
+    response = client.complete("sys", "user")
+    assert response.content == "ok reply"
+    assert attempts["count"] == 2
+    assert captured["client_kwargs"]["timeout"] == 7.5
+    assert captured["create_timeout"] == 7.5
+    assert response.fallback is False
+
+
+def test_circuit_breaker_and_explicit_error_without_fallback(monkeypatch) -> None:
+    import sys
+    import types
+
+    from src.agents import llm
+
+    monkeypatch.setattr(llm.settings, "openai_api_key", "test-key")
+    calls = {"count": 0}
+
+    class FailingCompletions:
+        def create(self, **kwargs):
+            calls["count"] += 1
+            raise RuntimeError("provider down")
+
+    class FakeOpenAI:
+        def __init__(self, **kwargs):
+            self.chat = types.SimpleNamespace(completions=FailingCompletions())
+
+    monkeypatch.setitem(sys.modules, "openai", types.SimpleNamespace(OpenAI=FakeOpenAI))
+    client = LLMClient(
+        provider="openai",
+        max_retries=0,
+        retry_backoff_seconds=0,
+        circuit_breaker_threshold=1,
+        allow_mock_fallback=False,
+    )
+    with pytest.raises(LLMProviderError):
+        client.complete("sys", "user")
+    with pytest.raises(LLMProviderError, match="circuit breaker"):
+        client.complete("sys", "user")
+    assert calls["count"] == 1
+
+    fallback_client = LLMClient(
+        provider="openai",
+        max_retries=0,
+        allow_mock_fallback=True,
+        circuit_breaker_threshold=1,
+    )
+    with pytest.raises(LLMProviderError):
+        LLMClient(provider="openai", max_retries=0, allow_mock_fallback=False).complete(
+            "sys", "user"
+        )
+    response = fallback_client.complete("sys", "user")
+    assert response.provider == "mock"
+    assert response.fallback is True
+    assert response.fallback_reason
+
+
+def test_missing_credentials_can_disable_fallback(monkeypatch) -> None:
+    from src.agents import llm
+
+    monkeypatch.setattr(llm.settings, "anthropic_api_key", "")
+    client = LLMClient(provider="anthropic", allow_mock_fallback=False)
+    with pytest.raises(LLMConfigurationError):
+        client.complete("sys", "user")
+
+
+def test_tool_capable_provider_validated_at_startup() -> None:
+    with pytest.raises(UnsupportedToolProviderError):
+        LLMClient(provider="anthropic", require_tools=True)
+    client = LLMClient(provider="anthropic")
+    with pytest.raises(UnsupportedToolProviderError):
+        client.chat_with_tools([{"role": "user", "content": "hi"}], [])

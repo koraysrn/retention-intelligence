@@ -85,7 +85,9 @@ def run_agent_loop(
         {"role": "system", "content": system},
         {"role": "user", "content": user_prompt},
     ]
-    client = LLMClient()
+    client = LLMClient(require_tools=True)
+    if not client.provider:
+        raise ValueError("No LLM provider configured for tool calls")
     results: list[dict] = []
 
     for _ in range(4):
