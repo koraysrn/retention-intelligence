@@ -45,8 +45,14 @@ Profit(τ) = TP(τ) × uplift × LTV − FP(τ) × incentive_cost − FN(τ) × 
   (cross-fitting); the holdout is untouched.
 - Reported in `metrics.json`: Brier score, log loss, ECE, reliability curve,
   calibration slope/intercept.
-- The serving threshold is stored in `artifacts/model_ecommerce_ensemble/serving_config.json`
-  and read by batch scoring and the API.
+- The serving threshold, tier boundaries, model version and feature schema are
+  stored in `artifacts/model_ecommerce_ensemble/serving_config.json` and read
+  by batch scoring and the API. `/predict` rejects missing or unknown feature
+  columns, wrong types, null/NaN/infinity values and model version mismatches
+  with HTTP 422.
+- `/api/predict/{customer_id}` is a deprecated alias for
+  `/api/batch-score/{customer_id}`; both return the stored batch score, not a
+  live recomputation.
 
 ## 4. Evaluation protocol
 

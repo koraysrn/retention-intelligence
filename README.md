@@ -60,7 +60,7 @@ Retention Intelligence implements this workflow on a committed synthetic dataset
 | **Leakage controls** | `total_orders`, spend/AOV/CLV, order-profile categories, PII, and label/audit columns never enter the model; recency ablation is reported |
 | **Model** | LightGBM + XGBoost + CatBoost/HistGradientBoosting soft-voting ensemble, cross-fitted Platt calibration |
 | **Evaluation** | PR-AUC/ROC-AUC with bootstrap CI, Brier, log loss, ECE, reliability curve, calibration slope/intercept, lift, profit curve |
-| **Serving** | `serving_config.json` contract, batch scoring, FastAPI online scoring, model-version traceability |
+| **Serving** | `serving_config.json` contract enforced by `/predict` (thresholds, model version, feature schema validation), batch scoring, FastAPI `/predict`, stored batch lookup at `/api/batch-score/{customer_id}` |
 | **Retraining** | Validation gate (PR-AUC/Brier/calibration), versioned artifacts, atomic `current` promotion |
 | **Experimentation** | Stratified block randomisation, SRM chi-square, SMD balance, CUPED, O'Brien-Fleming/Lan-DeMets, Holm correction, decision rule |
 | **Data quality** | dbt staging/mart models, unique/not_null/accepted_values/relationships tests, Python↔dbt parity test |
@@ -351,6 +351,9 @@ The report includes `decision_inputs` so the outcome is auditable.
 - **A/B outcomes:** simulated (`simulated: true`). Assignment and analysis are real.
 - **MLflow:** optional; local versioned artifacts are authoritative.
 - **Feature store:** local parquet/DuckDB; no Feast integration.
+- **Enterprise data platform:** Airbyte, Kafka/Kinesis, Snowflake/BigQuery,
+  Feast and MLflow Registry are target-architecture components, not wired into
+  this repository. See `docs/architecture.md` for the status matrix.
 
 ### Not implemented
 

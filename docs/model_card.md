@@ -82,8 +82,10 @@ them with the same CI/calibration discipline.
 ## Calibration
 
 Platt (sigmoid) calibration is cross-fitted on OOF scores. The holdout is used
-only for evaluation. `serving_config.json` stores the selected threshold; the
-API and batch scorer read it.
+only for evaluation. `serving_config.json` stores the selected threshold,
+`medium_risk`/`high_risk` tier boundaries, `model_version` and the ordered
+`feature_schema`; the batch scorer and both serving endpoints read and enforce
+those values.
 
 ## Ethical / legal notes
 
