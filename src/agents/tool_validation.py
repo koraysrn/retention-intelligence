@@ -15,25 +15,38 @@ class CouponToolArguments(BaseModel):
 
     model_config = ConfigDict(extra="ignore")
 
-    discount_pct: float = Field(default=15.0, gt=0, le=MAX_DISCOUNT_PCT)
-    validity_days: int = Field(default=7, gt=0, le=MAX_VALIDITY_DAYS)
+    discount_pct: float = Field(default=15.0, gt=0, le=1000)
+    validity_days: int = Field(default=7, gt=0, le=3650)
     channel: Literal["email", "sms", "push"] = "email"
 
 
 def parse_coupon_arguments(
     arguments: dict[str, Any],
+    *,
+    max_discount_pct: float | None = None,
+    max_validity_days: int | None = None,
 ) -> tuple[CouponToolArguments | None, list[str]]:
     """Filter LLM arguments to model parameters and validate their bounds."""
+    discount_limit = MAX_DISCOUNT_PCT if max_discount_pct is None else float(max_discount_pct)
+    validity_limit = MAX_VALIDITY_DAYS if max_validity_days is None else int(max_validity_days)
     raw = {
         key: arguments[key]
         for key in ("discount_pct", "validity_days", "channel")
         if key in arguments
     }
     try:
-        return CouponToolArguments.model_validate(raw), []
+        parsed = CouponToolArguments.model_validate(raw)
     except ValidationError as exc:
         errors = [
             f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}"
             for error in exc.errors()
         ]
         return None, errors
+    errors = []
+    if parsed.discount_pct > discount_limit:
+        errors.append(f"discount_pct: must be less than or equal to {discount_limit:g}")
+    if parsed.validity_days > validity_limit:
+        errors.append(f"validity_days: must be less than or equal to {validity_limit}")
+    if errors:
+        return None, errors
+    return parsed, []

@@ -118,6 +118,7 @@ class Settings(BaseSettings):
     action_budget_limit: float = 10_000.0
     action_max_recipients: int = 100
     action_cost_per_coupon: float = 50.0
+    action_max_validity_days: int = 90
     idempotency_db: Path = PROJECT_ROOT / "artifacts" / "idempotency.sqlite3"
     idempotency_ttl_seconds: int = 86_400
 

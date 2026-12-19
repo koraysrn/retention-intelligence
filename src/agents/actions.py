@@ -121,9 +121,7 @@ def _parse_consent(series: pd.Series) -> pd.Series | None:
     return normalized.isin(_TRUE_CONSENT_VALUES)
 
 
-def customer_has_marketing_consent(
-    customer_id: str, consent: pd.DataFrame | None = None
-) -> bool:
+def customer_has_marketing_consent(customer_id: str, consent: pd.DataFrame | None = None) -> bool:
     """Fail-closed marketing consent lookup for streaming automations."""
     frame = consent if consent is not None else _load_consent()
     if (
@@ -212,12 +210,17 @@ def send_coupon_to_risk_segment(
     """Create and send coupons to consenting high-risk customers.
 
     The action is a no-op unless ``confirm=True``. It never sends more than
-    ``max_recipients`` or spends more than ``budget_limit``.
+    ``max_recipients`` or spends more than ``budget_limit``. ``idempotency_key``
+    is optional: when omitted the server generates one and returns it in the
+    result. Discount, validity and recipient/budget caps are re-validated at
+    send time as well as on entry.
     """
-    if not (0 < discount_pct <= MAX_DISCOUNT_PCT):
-        raise ValueError(f"Discount must be between 0-%{MAX_DISCOUNT_PCT:.0f}")
-    if validity_days <= 0:
-        raise ValueError("validity_days must be positive")
+    max_discount = float(settings.max_discount_pct)
+    max_validity = int(settings.action_max_validity_days)
+    if not (0 < discount_pct <= max_discount):
+        raise ValueError(f"Discount must be between 0-{max_discount:g}%")
+    if validity_days <= 0 or validity_days > max_validity:
+        raise ValueError(f"validity_days must be between 1 and {max_validity}")
     if channel not in VALID_CHANNELS:
         _audit(
             {
@@ -243,6 +246,7 @@ def send_coupon_to_risk_segment(
         }
 
     key = idempotency_key or f"auto-{uuid.uuid4().hex}"
+    key_generated = not bool(idempotency_key)
     store = idempotency_store or _get_idempotency_store()
 
     df = scores if scores is not None else _load_scores()
@@ -325,6 +329,12 @@ def send_coupon_to_risk_segment(
     sent_count = 0
 
     for customer_id in selected["customer_id"].astype(str):
+        # Re-validate recipient and budget caps immediately before each send.
+        if len(sent_ids) >= limit:
+            break
+        spent_so_far = len(codes) * coupon_cost
+        if coupon_cost > 0 and spent_so_far + coupon_cost > budget:
+            break
         code = f"COUPON-{uuid.uuid4().hex[:8].upper()}"
         message = (
             f"Your exclusive {discount_pct:g}% discount coupon: {code} "
@@ -352,6 +362,7 @@ def send_coupon_to_risk_segment(
             "cost_per_coupon": coupon_cost,
             "consent_source": consent_source,
             "idempotency_key": key,
+            "idempotency_key_generated": key_generated,
             "model_version": model_version,
         }
     )
@@ -367,6 +378,7 @@ def send_coupon_to_risk_segment(
         "cost_per_coupon": coupon_cost,
         "consent_source": consent_source,
         "idempotency_key": key,
+        "idempotency_key_generated": key_generated,
         "model_version": model_version,
     }
 
@@ -383,7 +395,11 @@ def execute_tool(name: str, arguments: dict, **kwargs: Any) -> dict:
                     f"Invalid channel '{channel}'; expected one of {', '.join(VALID_CHANNELS)}."
                 ),
             }
-        parsed, errors = parse_coupon_arguments(arguments)
+        parsed, errors = parse_coupon_arguments(
+            arguments,
+            max_discount_pct=settings.max_discount_pct,
+            max_validity_days=settings.action_max_validity_days,
+        )
         if parsed is None:
             return {
                 "sent": 0,

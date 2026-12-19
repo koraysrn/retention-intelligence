@@ -180,6 +180,52 @@ def test_send_coupon_invalid_discount_raises() -> None:
 def test_send_coupon_invalid_validity_raises() -> None:
     with pytest.raises(ValueError):
         send_coupon_to_risk_segment(15, 0, scores=_scores())
+    with pytest.raises(ValueError):
+        send_coupon_to_risk_segment(15, 999, scores=_scores())
+
+
+def test_action_bounds_use_configuration(monkeypatch) -> None:
+    from src.agents import actions as actions_module
+    from src.config import settings
+
+    monkeypatch.setattr(settings, "max_discount_pct", 20.0)
+    with pytest.raises(ValueError):
+        send_coupon_to_risk_segment(25, 7, scores=_scores())
+    result = execute_tool(
+        "send_coupon_to_risk_segment",
+        {"discount_pct": 25, "validity_days": 7, "channel": "email"},
+        scores=_scores(),
+        confirm=True,
+    )
+    assert result["sent"] == 0
+    assert result["blocked_reason"] == "invalid_arguments"
+
+    monkeypatch.setattr(settings, "max_discount_pct", 30.0)
+    monkeypatch.setattr(settings, "action_max_validity_days", 14)
+    result = execute_tool(
+        "send_coupon_to_risk_segment",
+        {"discount_pct": 15, "validity_days": 30, "channel": "email"},
+        scores=_scores(),
+        confirm=True,
+    )
+    assert result["sent"] == 0
+    assert result["blocked_reason"] == "invalid_arguments"
+    assert actions_module.MAX_DISCOUNT_PCT == 30.0
+
+
+def test_idempotency_key_is_optional_and_server_generated(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(actions, "AUDIT_LOG", tmp_path / "audit.jsonl")
+    notifier = ChannelNotifier(enabled_channels=["email"])
+    result = send_coupon_to_risk_segment(
+        discount_pct=15,
+        validity_days=7,
+        notifier=notifier,
+        scores=_scores(),
+        confirm=True,
+    )
+    assert result["sent"] == 2
+    assert result["idempotency_key"]
+    assert result["idempotency_key_generated"] is True
 
 
 def test_send_coupon_rejects_invalid_channel(monkeypatch, tmp_path) -> None:
