@@ -54,45 +54,66 @@ _EXPLANATIONS = None
 
 
 SESSION_COOKIE = "ri_session"
-SESSION_TTL_SECONDS = 8 * 60 * 60
+SESSION_TTL_SECONDS = settings.session_ttl_seconds
 _VALID_ROLES = {"admin", "read"}
 
 
-def _role_for_key(api_key: str | None) -> str | None:
+def hash_api_key(api_key: str) -> str:
+    """Return the SHA-256 hex digest used for hashed API key configuration."""
+    return hashlib.sha256(api_key.encode()).hexdigest()
+
+
+def _hashed_key_entries() -> list[tuple[str, str, str]]:
+    entries: list[tuple[str, str, str]] = []
+    for raw in settings.api_key_hashes.split(","):
+        entry = raw.strip()
+        if not entry:
+            continue
+        key_id, role, digest = entry.split(":")
+        entries.append((key_id, role, digest.lower()))
+    return entries
+
+
+def _role_for_key(api_key: str | None) -> tuple[str, str] | None:
+    """Resolve a raw API key to (role, key_id), supporting hashed rotation keys."""
     if not api_key:
         return None
+    digest = hash_api_key(api_key)
+    for key_id, role, expected in _hashed_key_entries():
+        if hmac.compare_digest(digest, expected):
+            return role, key_id
     if hmac.compare_digest(api_key, settings.api_key):
-        return "admin"
+        return "admin", "legacy-admin"
     if hmac.compare_digest(api_key, settings.api_read_key):
-        return "read"
+        return "read", "legacy-read"
     return None
 
 
-def _session_signature(role: str, issued_at: int) -> str:
-    payload = f"{role}:{issued_at}".encode()
+def _session_signature(role: str, key_id: str, issued_at: int) -> str:
+    payload = f"{role}:{key_id}:{issued_at}".encode()
     return hmac.new(settings.session_secret.encode(), payload, hashlib.sha256).hexdigest()
 
 
-def _create_session_token(role: str) -> str:
+def _create_session_token(role: str, key_id: str = "session") -> str:
     issued_at = int(time.time())
-    signature = _session_signature(role, issued_at)
-    raw = f"{role}:{issued_at}:{signature}".encode()
+    signature = _session_signature(role, key_id, issued_at)
+    raw = f"{role}:{key_id}:{issued_at}:{signature}".encode()
     return base64.urlsafe_b64encode(raw).decode()
 
 
-def _read_session_token(token: str) -> str | None:
+def _read_session_token(token: str) -> tuple[str, str] | None:
     try:
         raw = base64.urlsafe_b64decode(token.encode()).decode()
-        role, issued_at_raw, signature = raw.rsplit(":", 2)
+        role, key_id, issued_at_raw, signature = raw.rsplit(":", 3)
         issued_at = int(issued_at_raw)
     except Exception:  # noqa: BLE001
         return None
     if role not in _VALID_ROLES or time.time() - issued_at > SESSION_TTL_SECONDS:
         return None
-    expected = _session_signature(role, issued_at)
+    expected = _session_signature(role, key_id, issued_at)
     if not hmac.compare_digest(signature, expected):
         return None
-    return role
+    return role, key_id
 
 
 def require_auth(
@@ -101,15 +122,17 @@ def require_auth(
 ) -> dict:
     """API-key or signed HttpOnly session cookie authentication (prototype RBAC)."""
     if x_api_key:
-        role = _role_for_key(x_api_key)
-        if role is None:
+        resolved = _role_for_key(x_api_key)
+        if resolved is None:
             raise HTTPException(status_code=401, detail="Invalid API key")
-        return {"role": role, "auth": "api_key"}
+        role, key_id = resolved
+        return {"role": role, "auth": "api_key", "key_id": key_id}
     if ri_session:
-        role = _read_session_token(ri_session)
-        if role is None:
+        claims = _read_session_token(ri_session)
+        if claims is None:
             raise HTTPException(status_code=401, detail="Invalid or expired session")
-        return {"role": role, "auth": "session"}
+        role, key_id = claims
+        return {"role": role, "auth": "session", "key_id": key_id}
     raise HTTPException(status_code=401, detail="Missing X-API-Key header")
 
 
@@ -241,12 +264,13 @@ def create_session(
     """Exchange an API key for a signed, HttpOnly same-origin session cookie."""
     if not x_api_key:
         raise HTTPException(status_code=401, detail="Missing X-API-Key header")
-    role = _role_for_key(x_api_key)
-    if role is None:
+    resolved = _role_for_key(x_api_key)
+    if resolved is None:
         raise HTTPException(status_code=401, detail="Invalid API key")
+    role, key_id = resolved
     response.set_cookie(
         key=SESSION_COOKIE,
-        value=_create_session_token(role),
+        value=_create_session_token(role, key_id),
         max_age=SESSION_TTL_SECONDS,
         httponly=True,
         samesite="strict",

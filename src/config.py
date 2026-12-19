@@ -10,15 +10,21 @@ from pathlib import Path
 from typing import Any, cast
 
 import yaml
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+_DEV_ADMIN_KEY = "dev-admin-key"
+_DEV_READ_KEY = "dev-read-key"
+_DEV_SESSION_SECRET = "dev-session-secret-change-me"
 
 
 class Settings(BaseSettings):
     """Application settings loaded from environment variables."""
 
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=PROJECT_ROOT / ".env", env_file_encoding="utf-8", extra="ignore"
+    )
 
     environment: str = "dev"
     log_level: str = "INFO"
@@ -59,9 +65,21 @@ class Settings(BaseSettings):
     # Serving / auth (prototype defaults; override in .env / secret manager)
     serving_host: str = "0.0.0.0"
     serving_port: int = 8010
-    api_key: str = "dev-admin-key"
-    api_read_key: str = "dev-read-key"
-    session_secret: str = "dev-session-secret-change-me"
+    api_key: str = _DEV_ADMIN_KEY
+    api_read_key: str = _DEV_READ_KEY
+    # Comma-separated "key_id:role:sha256hex" entries for rotation and hashed keys.
+    api_key_hashes: str = ""
+    session_secret: str = _DEV_SESSION_SECRET
+    session_ttl_seconds: int = 8 * 60 * 60
+
+    # Rate limiting and request limits (in-process prototype defaults).
+    rate_limit_per_minute: int = 120
+    rate_limit_chat_per_minute: int = 30
+    login_rate_limit_per_minute: int = 10
+    max_request_body_bytes: int = 256 * 1024
+    request_timeout_seconds: float = 30.0
+    max_concurrent_requests: int = 50
+    cors_allowed_origins: str = ""
 
     # Action safety limits
     action_budget_limit: float = 10_000.0
@@ -70,6 +88,37 @@ class Settings(BaseSettings):
 
     # Monitoring
     psi_threshold: float = 0.2
+
+    @model_validator(mode="after")
+    def _validate_security(self) -> Settings:
+        if self.environment.lower() in {"prod", "production"}:
+            insecure = {
+                self.api_key,
+                self.api_read_key,
+                self.session_secret,
+            } & {_DEV_ADMIN_KEY, _DEV_READ_KEY, _DEV_SESSION_SECRET}
+            if insecure or not self.api_key or not self.api_read_key or not self.session_secret:
+                raise ValueError(
+                    "Production requires non-default API_KEY, API_READ_KEY and SESSION_SECRET"
+                )
+            if not self.api_key_hashes:
+                raise ValueError(
+                    "Production requires API_KEY_HASHES entries (key_id:role:sha256hex)"
+                )
+        for entry in filter(None, (item.strip() for item in self.api_key_hashes.split(","))):
+            parts = entry.split(":")
+            if (
+                len(parts) != 3
+                or not parts[0]
+                or parts[1] not in {"admin", "read"}
+                or len(parts[2]) != 64
+            ):
+                raise ValueError(
+                    "API_KEY_HASHES must be comma-separated key_id:role:sha256hex entries"
+                )
+        if self.session_ttl_seconds <= 0:
+            raise ValueError("SESSION_TTL_SECONDS must be positive")
+        return self
 
 
 def load_yaml(path: Path) -> dict[str, Any]:

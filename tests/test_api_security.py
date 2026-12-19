@@ -5,12 +5,13 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 from src.agents.actions import send_coupon_to_risk_segment
 from src.agents.guardrails import SAFE_FALLBACK_REPLY
 from src.agents.llm import LLMResponse
 from src.channels.notifier import ChannelNotifier
-from src.config import settings
-from src.serving.api import SESSION_COOKIE, app
+from src.config import Settings, settings
+from src.serving.api import SESSION_COOKIE, app, hash_api_key
 
 ADMIN = {"X-API-Key": settings.api_key}
 READ = {"X-API-Key": settings.api_read_key}
@@ -67,6 +68,28 @@ def test_session_cookie_auth_flow() -> None:
 
     client.cookies.set(SESSION_COOKIE, "forged-token")
     assert client.get("/api/summary").status_code == 401
+
+
+def test_production_rejects_default_keys() -> None:
+    with pytest.raises(ValidationError):
+        Settings(environment="prod", _env_file=None)
+    secure = Settings(
+        environment="prod",
+        _env_file=None,
+        api_key="prod-admin-secret",
+        api_read_key="prod-read-secret",
+        session_secret="prod-session-secret",
+        api_key_hashes=f"k1:admin:{hash_api_key('rotated-admin')}",
+    )
+    assert secure.environment == "prod"
+
+
+def test_hashed_rotating_key_is_accepted(monkeypatch) -> None:
+    rotated = "rotated-admin-2026"
+    monkeypatch.setattr(settings, "api_key_hashes", f"rotation-1:admin:{hash_api_key(rotated)}")
+    client = TestClient(app)
+    resp = client.get("/api/summary", headers={"X-API-Key": rotated})
+    assert resp.status_code == 200
 
 
 def test_read_role_masks_pii() -> None:
