@@ -5,6 +5,8 @@ Synthetic data is used; small n_estimators values are used for speed.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -13,7 +15,7 @@ from src.models.train import (
     build_pipeline,
     compute_shap_importance,
     make_model,
-    walk_forward_cv,
+    stratified_cv,
 )
 from src.serving.batch_score import assign_risk_tier
 
@@ -76,10 +78,10 @@ def test_build_pipeline_fit_predict() -> None:
     assert (proba >= 0).all() and (proba <= 1).all()
 
 
-def test_walk_forward_cv_returns_folds() -> None:
+def test_stratified_cv_returns_folds() -> None:
     df = _synthetic_data()
     x, y = split_features_target(df)
-    results = walk_forward_cv(
+    results = stratified_cv(
         x,
         y,
         "lightgbm",
@@ -105,6 +107,20 @@ def test_shap_importance_sorted_and_named() -> None:
     assert {"feature", "mean_abs_shap"}.issubset(importance.columns)
     assert len(importance) == 4  # x1, x2, gender, country
     assert importance["mean_abs_shap"].is_monotonic_decreasing
+
+
+def test_stratified_cv_name_and_script_inventory() -> None:
+    import src.models.train as train_module
+
+    assert hasattr(train_module, "stratified_cv")
+    assert not hasattr(train_module, "walk_forward_cv")
+    root = Path(__file__).resolve().parents[1]
+    inventory = (root / "docs" / "scripts_inventory.md").read_text(encoding="utf-8")
+    assert "scripts/tune_model.py" in inventory
+    for label in ("implemented", "prototype", "planned", "out-of-scope"):
+        assert label in inventory
+    observability = (root / "src" / "serving" / "observability.py").read_text(encoding="utf-8")
+    assert "_LOGGER_EXTRA_FIELDS" not in observability
 
 
 def test_risk_tier_assignment() -> None:

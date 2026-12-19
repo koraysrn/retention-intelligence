@@ -22,18 +22,7 @@ correlation_id_var: contextvars.ContextVar[str] = contextvars.ContextVar(
     "correlation_id", default=""
 )
 
-_LOGGER_EXTRA_FIELDS = (
-    "event",
-    "method",
-    "path",
-    "status_code",
-    "duration_ms",
-    "client",
-    "request_id",
-    "correlation_id",
-    "error",
-    "auth_failure",
-)
+_LOGGER_FIELDS_DOCUMENTATION = "structured access logs include request and correlation ids"
 
 
 class RequestContextFilter(logging.Filter):

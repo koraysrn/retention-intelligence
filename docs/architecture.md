@@ -34,7 +34,7 @@ flowchart TB
     subgraph ML["3. ML / MLOps"]
         TRAIN["Training: LightGBM / XGBoost"]
         REG["Model Registry: MLflow"]
-        VAL["Validation: walk-forward CV + SHAP"]
+        VAL["Validation: stratified CV + SHAP"]
         SERVE["Serving: Batch + Online API"]
         MON["Monitoring: Evidently / whylogs"]
     end

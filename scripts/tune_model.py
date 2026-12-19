@@ -1,4 +1,7 @@
-"""Hyperparameter sweep with walk-forward CV (PR-AUC targeted).
+"""Manual hyperparameter sweep with stratified CV (PR-AUC targeted).
+
+Status: prototype / manual helper, not wired into CI or the default pipeline.
+Owner: ML platform maintainers. See docs/scripts_inventory.md.
 
 Scans a small grid for LightGBM (num_leaves) and XGBoost (max_depth) and writes
 the best values to ``configs/model_params.yaml``.

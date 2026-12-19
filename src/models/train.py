@@ -130,7 +130,7 @@ def load_training_data(path: Path | str | None = None) -> pd.DataFrame:
     return df
 
 
-def walk_forward_cv(
+def stratified_cv(
     x: pd.DataFrame,
     y: pd.Series,
     model_type: str,
@@ -139,12 +139,11 @@ def walk_forward_cv(
     numeric_cols: list[str] | None = None,
     categorical_cols: list[str] | None = None,
 ) -> list[dict]:
-    """Stratified K-Fold cross-validation (retained name for compatibility).
+    """Stratified K-Fold cross-validation for the customer-level snapshot.
 
-    This data is a **customer-level snapshot**, so a temporal walk-forward split
-    is not meaningful and would create label shift. The single evaluation
-    protocol uses stratified folds; the function name is kept to avoid breaking
-    external imports.
+    A temporal walk-forward split is not meaningful for a customer-level
+    snapshot and would create label shift; the single evaluation protocol uses
+    stratified folds.
     """
     from sklearn.model_selection import StratifiedKFold
 
