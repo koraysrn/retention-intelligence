@@ -830,10 +830,16 @@ def _run_agent_loop(
         for idx, call in enumerate(resp.tool_calls):
             call_id = f"call_{idx}"
             arguments = dict(call.get("arguments", {}))
-            arguments.setdefault("confirm", confirm)
-            if idempotency_key:
-                arguments.setdefault("idempotency_key", idempotency_key)
-            result = execute_tool(call["name"], arguments, actor=actor, role=role, confirm=confirm)
+            # LLM-supplied confirm and idempotency_key values are untrusted; the
+            # HTTP request is the only authority for confirmation and retries.
+            result = execute_tool(
+                call["name"],
+                arguments,
+                actor=actor,
+                role=role,
+                confirm=confirm,
+                idempotency_key=idempotency_key,
+            )
             results.append(result)
             new_results.append(result)
             assistant_tool_calls.append(
