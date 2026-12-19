@@ -17,7 +17,15 @@ def validate_policy(policy: dict) -> dict:
         raise ValueError("Branch protection must target main")
     checks = policy.get("required_status_checks") or {}
     contexts = checks.get("contexts") or []
-    required = {"Lint & Typecheck", "Tests (3.12)", "Tests (3.15)", "dbt", "Frontend Build"}
+    required = {
+        "Lint & Typecheck",
+        "Tests (3.12)",
+        "Tests (3.15)",
+        "dbt",
+        "Frontend Build",
+        "Frontend Tests",
+        "Security Scans",
+    }
     missing = sorted(required - set(contexts))
     if missing:
         raise ValueError(f"Missing required status checks: {missing}")

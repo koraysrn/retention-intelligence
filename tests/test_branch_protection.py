@@ -26,6 +26,8 @@ def test_branch_protection_policy_blocks_direct_and_force_pushes() -> None:
         "Tests (3.15)",
         "dbt",
         "Frontend Build",
+        "Frontend Tests",
+        "Security Scans",
     }
     bad = dict(policy, allow_force_pushes=True)
     with pytest.raises(ValueError):

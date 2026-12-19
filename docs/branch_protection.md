@@ -15,7 +15,7 @@ Policy summary:
 - Force pushes and branch deletions are disabled, for administrators too.
 - At least one approving review is required; stale reviews are dismissed on new pushes.
 - Required status checks: `Lint & Typecheck`, `Tests (3.12)`, `Tests (3.15)`, `dbt`,
-  `Frontend Build`, `Security Scans`.
+  `Frontend Build`, `Frontend Tests`, `Security Scans`.
 - Linear history and conversation resolution are required before merge.
 
 ## Dependabot policy

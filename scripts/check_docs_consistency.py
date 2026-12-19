@@ -26,7 +26,10 @@ def check_docs(root: Path = ROOT) -> list[str]:
 
     if architecture.count("```mermaid") < 2:
         problems.append("docs/architecture.md must contain separate target and current diagrams")
-    if "1.1 Target Architecture" not in architecture or "1.2 Current Implementation" not in architecture:
+    if (
+        "1.1 Target Architecture" not in architecture
+        or "1.2 Current Implementation" not in architecture
+    ):
         problems.append("docs/architecture.md must label target and current diagrams separately")
     if "out-of-scope" not in architecture:
         problems.append("docs/architecture.md must describe out-of-scope components")
