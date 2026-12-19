@@ -9,6 +9,7 @@ import subprocess
 from pathlib import Path
 
 import pandas as pd
+import pytest
 from scripts import (
     audit_versions,
     build_features,
@@ -50,6 +51,62 @@ def test_download_data_sha256(tmp_path) -> None:
     content = b"retention-intelligence"
     path.write_bytes(content)
     assert download_data._sha256(path) == hashlib.sha256(content).hexdigest()
+
+
+def test_download_data_requires_https_and_verifies_checksum(monkeypatch, tmp_path) -> None:
+    import io
+
+    with pytest.raises(ValueError, match="https"):
+        download_data.validate_https_url("http://example.com/data.csv")
+    with pytest.raises(ValueError):
+        download_data.validate_https_url("https://user:pass@example.com/data.csv")
+    assert download_data.safe_filename("ecommerce_data.csv") == "ecommerce_data.csv"
+    with pytest.raises(ValueError):
+        download_data.safe_filename("../evil.csv")
+    with pytest.raises(ValueError):
+        download_data.safe_filename("/etc/passwd")
+
+    payload = b"a,b\n1,2\n"
+    digest = hashlib.sha256(payload).hexdigest()
+
+    class FakeResponse:
+        headers = {"Content-Length": str(len(payload))}
+
+        def __init__(self, data: bytes) -> None:
+            self._stream = io.BytesIO(data)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def geturl(self) -> str:
+            return "https://example.com/ecommerce_data.csv"
+
+        def read(self, n: int = -1) -> bytes:
+            return self._stream.read(n)
+
+    monkeypatch.setattr(
+        download_data.urllib.request, "urlopen", lambda request, timeout=30: FakeResponse(payload)
+    )
+    target = tmp_path / "ecommerce_data.csv"
+    assert (
+        download_data.download_file(
+            "https://example.com/ecommerce_data.csv", target, digest, max_bytes=1024
+        )
+        == digest
+    )
+    assert target.read_bytes() == payload
+
+    with pytest.raises(ValueError, match="Checksum mismatch"):
+        download_data.download_file(
+            "https://example.com/ecommerce_data.csv", target, "0" * 64, max_bytes=1024
+        )
+    with pytest.raises(ValueError, match="size limit"):
+        download_data.download_file(
+            "https://example.com/ecommerce_data.csv", target, digest, max_bytes=2
+        )
 
 
 def test_generate_fixture_helpers() -> None:

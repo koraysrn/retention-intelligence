@@ -8,6 +8,7 @@ Snowflake/BigQuery; DuckDB + CSV is sufficient for the prototype.
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 
 import pandas as pd
@@ -15,6 +16,16 @@ import pandas as pd
 from src.features.ecommerce import RAW_DATE_COLUMNS
 
 logger = logging.getLogger(__name__)
+
+_IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,62}$")
+
+
+def validate_identifier(name: str) -> str:
+    """Validate a SQL identifier (table name) to prevent injection."""
+    if not isinstance(name, str) or not _IDENTIFIER_RE.fullmatch(name):
+        raise ValueError(f"Invalid SQL identifier: {name!r}")
+    return name
+
 
 # Explicit schema for DuckDB ``read_csv``. Dates are read as VARCHAR and cast to
 # TIMESTAMP in the dbt/SQL layer (to preserve the ISO-8601 format in the CSV).
@@ -88,6 +99,7 @@ def ingest_orders_to_duckdb(
     """Load a transaction-level order history into DuckDB."""
     import duckdb
 
+    table = validate_identifier(table)
     path = Path(csv_path)
     Path(db_path).parent.mkdir(parents=True, exist_ok=True)
     con = duckdb.connect(str(db_path))
@@ -104,8 +116,9 @@ def ingest_orders_to_duckdb(
             channel,
             device,
             category
-        FROM read_csv('{csv_literal}', header = true)
-        """
+        FROM read_csv(?, header = true)
+        """,
+        [csv_literal],
     )
     row = con.execute(f"SELECT count(*) FROM {table}").fetchone()
     con.close()
@@ -124,6 +137,7 @@ def ingest_ecommerce_to_duckdb(
     """
     import duckdb
 
+    table = validate_identifier(table)
     Path(db_path).parent.mkdir(parents=True, exist_ok=True)
     columns_literal = ", ".join(f"'{name}': '{dtype}'" for name, dtype in ECOMMERCE_COLUMNS.items())
     csv_literal = Path(csv_path).resolve().as_posix()
@@ -158,13 +172,13 @@ def ingest_ecommerce_to_duckdb(
             clv_tier,
             is_repeat_customer
         FROM read_csv(
-            '{csv_literal}',
+            ?,
             header = true,
             columns = {{ {columns_literal} }}
         )
     """
     con = duckdb.connect(str(db_path))
-    con.execute(sql)
+    con.execute(sql, [csv_literal])
     row = con.execute(f"SELECT count(*) FROM {table}").fetchone()
     count = int(row[0]) if row is not None else 0
     con.close()

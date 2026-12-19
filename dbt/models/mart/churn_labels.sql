@@ -1,7 +1,7 @@
 -- Outcome-window churn label (mart layer).
 -- churn = 1 iff there is no order in (as_of, as_of + horizon_days].
-{% set as_of = var('as_of_date', '2025-10-02 11:00:00') %}
-{% set horizon_days = var('horizon_days', 90) %}
+{% set as_of = safe_as_of_date() %}
+{% set horizon_days = safe_horizon_days() %}
 
 with customers as (
     select customer_id, is_repeat_customer from {{ ref('stg_customers') }}

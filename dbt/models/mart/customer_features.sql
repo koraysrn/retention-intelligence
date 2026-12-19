@@ -5,8 +5,8 @@
 -- The cutoff and horizon are dbt vars so the model is reproducible:
 --   dbt run --vars '{"as_of_date": "2025-10-02 11:00:00", "horizon_days": 90}'
 
-{% set as_of = var('as_of_date', '2025-10-02 11:00:00') %}
-{% set horizon_days = var('horizon_days', 90) %}
+{% set as_of = safe_as_of_date() %}
+{% set horizon_days = safe_horizon_days() %}
 
 with customers as (
     select * from {{ ref('stg_customers') }}
