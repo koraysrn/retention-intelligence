@@ -180,6 +180,9 @@ def _clean_feature_name(name: str) -> str:
     return name
 
 
+MAX_POPULATION_EXPLANATIONS = 5000
+
+
 def _compute_shap_details(
     pipeline: Pipeline,
     x_holdout: pd.DataFrame,
@@ -187,8 +190,10 @@ def _compute_shap_details(
     model_type: str = "lightgbm",
     top_k: int = 3,
     y_eval: pd.Series | None = None,
+    importance_index: pd.Index | None = None,
+    max_population_explanations: int = MAX_POPULATION_EXPLANATIONS,
 ) -> tuple[pd.DataFrame, dict[str, list[dict]], str]:
-    """Global SHAP importance + per-customer top-k reasons."""
+    """Single-pass SHAP: holdout global importance plus per-customer reasons."""
     try:
         import shap
 
@@ -215,12 +220,36 @@ def _compute_shap_details(
         elif vals.ndim == 2 and vals.shape[0] != len(x_holdout):
             vals = vals.T
 
+        if importance_index is not None:
+            importance_mask = x_holdout.index.isin(importance_index)
+            if not importance_mask.any():
+                importance_mask = np.ones(len(x_holdout), dtype=bool)
+        else:
+            importance_mask = np.ones(len(x_holdout), dtype=bool)
         importance = pd.DataFrame(
-            {"feature": feature_names, "mean_abs_shap": np.abs(vals).mean(axis=0)}
+            {
+                "feature": feature_names,
+                "mean_abs_shap": np.abs(vals[importance_mask]).mean(axis=0),
+            }
         ).sort_values("mean_abs_shap", ascending=False)
 
+        positions = list(range(len(x_holdout)))
+        if len(positions) > max_population_explanations:
+            holdout_positions = [i for i in positions if importance_mask[i]]
+            other_positions = [i for i in positions if not importance_mask[i]]
+            selected = holdout_positions[:max_population_explanations]
+            remaining = max_population_explanations - len(selected)
+            if remaining > 0:
+                selected.extend(other_positions[:remaining])
+            positions = sorted(selected)
+            logger.warning(
+                "Per-customer SHAP explanations truncated from %d to %d rows",
+                len(x_holdout),
+                max_population_explanations,
+            )
         explanations: dict[str, list[dict]] = {}
-        for row_idx, cid in enumerate(customer_ids.astype(str)):
+        for row_idx in positions:
+            cid = str(customer_ids.iloc[row_idx])
             contributions = vals[row_idx]
             top_idx = np.argsort(np.abs(contributions))[::-1][:top_k]
             explanations[cid] = [
@@ -241,12 +270,16 @@ def _compute_shap_details(
 
         pre = pipeline.named_steps["pre"]
         clf = pipeline.named_steps["clf"]
-        x_t = pre.transform(x_holdout)
-        feature_names = [_clean_feature_name(n) for n in pre.get_feature_names_out()]
-        if set(x_holdout.index).issubset(set(y_eval.index)):
-            y_values = y_eval.loc[x_holdout.index].to_numpy()
+        if importance_index is not None and set(importance_index).issubset(set(x_holdout.index)):
+            x_subset = x_holdout.loc[importance_index]
         else:
-            y_values = y_eval.to_numpy()[: len(x_holdout)]
+            x_subset = x_holdout
+        x_t = pre.transform(x_subset)
+        feature_names = [_clean_feature_name(n) for n in pre.get_feature_names_out()]
+        if set(x_subset.index).issubset(set(y_eval.index)):
+            y_values = y_eval.loc[x_subset.index].to_numpy()
+        else:
+            y_values = y_eval.to_numpy()[: len(x_subset)]
         result = permutation_importance(clf, x_t, y_values, n_repeats=3, random_state=42)
         importance = pd.DataFrame(
             {"feature": feature_names, "mean_abs_shap": result.importances_mean}
@@ -547,27 +580,29 @@ def main() -> None:
 
     lgbm_name = "lightgbm" if "lightgbm" in MODEL_TYPES else MODEL_TYPES[0]
     lgbm_pipe = next(pipe for name, pipe in base if name == lgbm_name)
-    holdout_ids = df.iloc[y_test.index]["customer_id"].astype(str).reset_index(drop=True)
-    # Global importance on the holdout; per-customer reasons for every customer
-    # so the API can explain customers outside the holdout too.
+    # Global importance on the holdout plus per-customer reasons for the
+    # population, computed in a single SHAP pass.
     shap_warnings: list[str] = []
-    shap_df, _, shap_method = _compute_shap_details(
-        lgbm_pipe, x_test, holdout_ids, model_type=lgbm_name, y_eval=y_test
-    )
-    if shap_method != "shap":
-        shap_warnings.append(
-            f"SHAP unavailable for holdout importance; method={shap_method} using real holdout labels"
-        )
-    _, explanations, population_method = _compute_shap_details(
+    shap_df, explanations, shap_method = _compute_shap_details(
         lgbm_pipe,
         x,
         df["customer_id"].astype(str).reset_index(drop=True),
         model_type=lgbm_name,
-        y_eval=None,
+        y_eval=y_test,
+        importance_index=y_test.index,
     )
-    if population_method != "shap":
+    if shap_method == "permutation":
         shap_warnings.append(
-            f"SHAP unavailable for per-customer explanations; method={population_method}"
+            "SHAP unavailable; global importance used permutation importance with real holdout labels"
+        )
+        shap_warnings.append("SHAP unavailable; per-customer explanations omitted")
+    elif shap_method == "unavailable":
+        shap_warnings.append(
+            "SHAP unavailable and no holdout labels provided; explanations omitted"
+        )
+    if len(x) > MAX_POPULATION_EXPLANATIONS:
+        shap_warnings.append(
+            f"Per-customer explanations truncated to {MAX_POPULATION_EXPLANATIONS} of {len(x)} rows"
         )
 
     timestamp = datetime.now(UTC)
