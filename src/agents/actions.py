@@ -4,7 +4,8 @@ A natural-language command is translated into a concrete action, e.g. "send a
 coupon to every risky customer". The action layer is deliberately conservative:
 
 - explicit ``confirm=True`` is required (human approval step),
-- only customers with marketing consent are contacted (when available),
+- only customers with explicit marketing consent are contacted; the action is
+  blocked when consent data is missing or unreadable,
 - the recipient count and spend are capped,
 - idempotency keys prevent duplicate sends,
 - every action is appended to an audit log with actor/model version.
@@ -26,6 +27,8 @@ from src.config import settings
 MAX_DISCOUNT_PCT = 30.0
 AUDIT_LOG = settings.artifacts_dir / "action_audit.jsonl"
 _IDEMPOTENCY: set[str] = set()
+_TRUE_CONSENT_VALUES = {"true", "1", "yes", "y", "t"}
+_FALSE_CONSENT_VALUES = {"false", "0", "no", "n", "f"}
 
 TOOL_SCHEMAS: list[dict] = [
     {
@@ -87,14 +90,50 @@ def _load_consent() -> pd.DataFrame:
     """Return ``customer_id`` + marketing consent from the customer source."""
     path = settings.ecommerce_data
     if not path.exists():
-        return pd.DataFrame(columns=["customer_id", "marketing_opt_in"])
+        return pd.DataFrame()
     try:
-        df = pd.read_csv(path, usecols=["customer_id", "marketing_opt_in"])
-        df["customer_id"] = df["customer_id"].astype(str)
-        df["marketing_opt_in"] = df["marketing_opt_in"].astype(bool)
-        return df
+        return pd.read_csv(
+            path, usecols=["customer_id", "marketing_opt_in"], dtype={"customer_id": str}
+        )
     except Exception:  # noqa: BLE001
-        return pd.DataFrame(columns=["customer_id", "marketing_opt_in"])
+        return pd.DataFrame()
+
+
+def _parse_consent(series: pd.Series) -> pd.Series | None:
+    """Strictly parse consent flags; return ``None`` when any value is unreadable."""
+    if series.isna().any():
+        return None
+    if pd.api.types.is_bool_dtype(series):
+        return series.astype(bool)
+    if pd.api.types.is_numeric_dtype(series):
+        if not series.isin([0, 1]).all():
+            return None
+        return series.astype(int).astype(bool)
+    normalized = series.astype(str).str.strip().str.lower()
+    if not normalized.isin(_TRUE_CONSENT_VALUES | _FALSE_CONSENT_VALUES).all():
+        return None
+    return normalized.isin(_TRUE_CONSENT_VALUES)
+
+
+def _block_missing_consent(*, actor: str, role: str, model_version: str) -> dict:
+    """Block the action and append a rejection record to the audit log."""
+    _audit(
+        {
+            "timestamp": datetime.now(UTC).isoformat(),
+            "actor": actor,
+            "role": role,
+            "action": "send_coupon_to_risk_segment",
+            "sent": 0,
+            "blocked_reason": "missing_consent",
+            "reason": "missing_consent",
+            "model_version": model_version,
+        }
+    )
+    return {
+        "sent": 0,
+        "blocked_reason": "missing_consent",
+        "message": "Action blocked: marketing consent data is missing or unreadable.",
+    }
 
 
 def _audit(record: dict) -> None:
@@ -154,26 +193,35 @@ def send_coupon_to_risk_segment(
     df = scores if scores is not None else _load_scores()
     if df.empty:
         return {"sent": 0, "message": "No score data found; run batch scoring first."}
+    model_version = str(df.get("model_version", pd.Series(["unknown"])).iloc[0])
 
     high_risk = df[df["risk_tier"] == "high"].copy()
     high_risk["customer_id"] = high_risk["customer_id"].astype(str)
 
-    # Consent: prefer a column on the score frame, else join the customer source.
+    # Consent is mandatory: prefer a column on the score frame, else join the
+    # customer source. Never assume opt-in when consent data is unavailable.
+    consent_source: str
     if "marketing_opt_in" in high_risk.columns:
-        high_risk = high_risk[high_risk["marketing_opt_in"].astype(bool)]
+        consent_mask = _parse_consent(high_risk["marketing_opt_in"])
+        if consent_mask is None:
+            return _block_missing_consent(actor=actor, role=role, model_version=model_version)
+        high_risk = high_risk[consent_mask]
         consent_source = "scores"
     else:
         consent_frame = consent if consent is not None else _load_consent()
-        if not consent_frame.empty:
-            high_risk = high_risk.merge(
-                consent_frame, on="customer_id", how="left", suffixes=("", "_consent")
-            )
-            high_risk = high_risk[high_risk["marketing_opt_in"].astype(bool)]
-            consent_source = "customer_source"
-        else:
-            # Prototype fallback: no consent source available; do not silently
-            # claim compliance in production.
-            consent_source = "unavailable_assumed_opt_in"
+        if (
+            consent_frame is None
+            or consent_frame.empty
+            or "customer_id" not in consent_frame.columns
+            or "marketing_opt_in" not in consent_frame.columns
+        ):
+            return _block_missing_consent(actor=actor, role=role, model_version=model_version)
+        consent_mask = _parse_consent(consent_frame["marketing_opt_in"])
+        if consent_mask is None:
+            return _block_missing_consent(actor=actor, role=role, model_version=model_version)
+        consent_ids = set(consent_frame.loc[consent_mask, "customer_id"].astype(str))
+        high_risk = high_risk[high_risk["customer_id"].isin(consent_ids)]
+        consent_source = "customer_source"
 
     budget = settings.action_budget_limit if budget_limit is None else float(budget_limit)
     limit = settings.action_max_recipients if max_recipients is None else int(max_recipients)
@@ -219,7 +267,6 @@ def send_coupon_to_risk_segment(
         notifier.send(customer_id, message, channels=[channel])
 
     _IDEMPOTENCY.add(key)
-    model_version = str(df.get("model_version", pd.Series(["unknown"])).iloc[0])
     _audit(
         {
             "timestamp": datetime.now(UTC).isoformat(),
