@@ -338,6 +338,7 @@ The report includes `decision_inputs` so the outcome is auditable.
 | [`docs/ab_test_design.md`](docs/ab_test_design.md) | Assignment, CUPED, sequential testing, decision rule |
 | [`docs/architecture.md`](docs/architecture.md) | System architecture and component status matrix |
 | [`docs/monitoring_plan.md`](docs/monitoring_plan.md) | Alert thresholds, signals and response runbooks |
+| [`docs/deployment.md`](docs/deployment.md) | Container and Kubernetes security deployment notes |
 | [`docs/agentic_ai_design.md`](docs/agentic_ai_design.md) | Agent/RAG design prototype |
 | [`docs/adr/`](docs/adr/) | Architecture decision records |
 
