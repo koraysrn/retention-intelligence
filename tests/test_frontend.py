@@ -38,3 +38,19 @@ def test_frontend_client_has_auth_timeout_retry_and_states() -> None:
     assert "loadEnv" in vite_source
     assert "VITE_API_KEY" not in vite_source
     assert "localStorage" not in api_source
+    for module in (
+        "components/ui.tsx",
+        "components/CustomerPanel.tsx",
+        "components/ChatPanel.tsx",
+        "components/InsightList.tsx",
+        "hooks/useDashboardData.ts",
+        "hooks/useCustomerProfile.ts",
+        "hooks/useChat.ts",
+        "theme.ts",
+    ):
+        assert (root / "src" / module).exists(), module
+    assert "useDashboardData" in app_source
+    assert "ChatPanel" in app_source
+    assert "CustomerPanel" in app_source
+    assert "InsightList" in app_source
+    assert "KpiCard" in app_source
