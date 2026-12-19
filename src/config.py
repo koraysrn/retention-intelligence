@@ -75,6 +75,9 @@ class Settings(BaseSettings):
     llm_circuit_breaker_reset_seconds: float = 60.0
     llm_allow_mock_fallback: bool = True
 
+    # Config additions after LLM settings
+    llm_allow_financial_context: bool = False
+
     # Vector database
     postgres_host: str = "localhost"
     postgres_port: int = 5432

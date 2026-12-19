@@ -8,6 +8,7 @@ from typing import Any
 import pandas as pd
 from fastapi import HTTPException
 
+from src.agents.pii import mask_pii
 from src.config import settings
 from src.data.loader import load_ecommerce_data
 
@@ -207,21 +208,28 @@ def customer_profile(customer_id: str, role: str = "admin") -> dict:
 
 
 def customer_context(customer_id: str | None) -> str:
-    """Summarize the customer profile and score for chat context."""
+    """Minimized, PII-free customer context for LLM prompts.
+
+    Financial/order details are sent to a third-party LLM only when the
+    explicit ``llm_allow_financial_context`` policy flag is enabled.
+    """
     if not customer_id:
         return ""
     try:
         profile = customer_profile(customer_id)
     except HTTPException:
         return ""
-    return (
-        f"Customer {profile['customer_id']}; "
-        f"country {profile['country']}; age {profile['age']} ({profile['age_group']}); "
-        f"CLV tier {profile['clv_tier']}; "
-        f"orders {profile['total_orders']}; total spend {profile['total_spend_usd']:,.0f}; "
-        f"sessions {profile['total_sessions']}; "
-        f"abandoned cart {profile['has_abandoned_cart']}; "
-        f"repeat buyer {profile['is_repeat_customer']}; "
-        f"churn probability {profile['churn_probability'] * 100:.1f}%; "
-        f"risk tier {profile['risk_tier']}"
-    )
+    parts = [
+        f"risk tier {profile['risk_tier']}",
+        f"churn probability {profile['churn_probability'] * 100:.1f}%",
+        f"CLV tier {profile['clv_tier']}",
+    ]
+    if profile.get("segment"):
+        parts.append(f"segment {profile['segment']}")
+    if profile.get("risk_explanation"):
+        parts.append(str(profile["risk_explanation"]))
+    if settings.llm_allow_financial_context:
+        parts.append(f"orders {profile['total_orders']}")
+        parts.append(f"total spend {profile['total_spend_usd']:,.0f}")
+        parts.append(f"avg order value {profile.get('avg_order_value')}")
+    return mask_pii("; ".join(parts))

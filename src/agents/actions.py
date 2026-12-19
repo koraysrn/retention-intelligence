@@ -24,6 +24,7 @@ from typing import Any
 import pandas as pd
 
 from src.agents.idempotency import IdempotencyStore
+from src.agents.pii import mask_pii_obj
 from src.agents.tool_validation import parse_coupon_arguments
 from src.channels.notifier import VALID_CHANNELS, ChannelNotifier
 from src.config import settings
@@ -153,7 +154,7 @@ def _get_idempotency_store() -> IdempotencyStore:
 def _audit(record: dict) -> None:
     """Append an audit record with thread and file locking for safe concurrency."""
     AUDIT_LOG.parent.mkdir(parents=True, exist_ok=True)
-    line = json.dumps(record, ensure_ascii=False) + "\n"
+    line = json.dumps(mask_pii_obj(record), ensure_ascii=False) + "\n"
     with _AUDIT_LOCK, AUDIT_LOG.open("a", encoding="utf-8") as fh:
         fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
         try:

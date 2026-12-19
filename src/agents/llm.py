@@ -14,6 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, cast
 
+from src.agents.pii import mask_pii, mask_pii_obj
 from src.config import settings
 
 logger = logging.getLogger(__name__)
@@ -441,17 +442,23 @@ class LLMClient:
         return self._run_with_resilience("ollama", operation, user_prompt)
 
 
-def mask_pii(text: str) -> str:
-    """PII masking (KVKK/GDPR). Raw PII is never sent to the LLM.
-
-    Prototype: simple regex-based masking. Production: PII Vault integration.
-    """
-    import re
-
-    text = re.sub(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", "[EMAIL]", text, flags=re.I)
-    text = re.sub(r"\b\d{10,16}\b", "[CARD]", text)
-    text = re.sub(r"\b\d{3}[-.\s]?\d{3}[-.\s]?\d{4}\b", "[PHONE]", text)
-    return text
+def minimize_profile_for_llm(profile: dict) -> dict:
+    """Keep only non-PII, policy-approved fields before sending to an LLM."""
+    allowed = {
+        "country",
+        "age_group",
+        "clv_tier",
+        "segment",
+        "risk_tier",
+        "churn_probability",
+        "preferred_device_sess",
+        "preferred_source_sess",
+        "top_category_bought",
+        "has_abandoned_cart",
+    }
+    if settings.llm_allow_financial_context:
+        allowed.update({"total_orders", "total_spend_usd", "avg_order_value", "avg_discount_pct"})
+    return {key: mask_pii_obj(value) for key, value in profile.items() if key in allowed}
 
 
 def build_email_prompt(profile: dict, context: str, risk_reason: str) -> tuple[str, str]:
@@ -460,10 +467,11 @@ def build_email_prompt(profile: dict, context: str, risk_reason: str) -> tuple[s
         "You are an e-commerce retention email writer. Be friendly, concise, "
         "personalized and privacy-compliant. Never share PII."
     )
+    safe_profile = minimize_profile_for_llm(profile)
     user = (
-        f"Customer profile: {profile}\n"
-        f"Churn risk reason: {risk_reason}\n"
-        f"Relevant context: {context}\n\n"
+        f"Customer profile: {safe_profile}\n"
+        f"Churn risk reason: {mask_pii(str(risk_reason))}\n"
+        f"Relevant context: {mask_pii(str(context))}\n\n"
         "Write a personalized win-back email for this customer that does not exceed the discount limit."
     )
     return system, user
@@ -475,7 +483,9 @@ def build_chat_prompt(question: str, context: str = "") -> tuple[str, str]:
         "You are an e-commerce churn analytics assistant. Answer concisely, clearly "
         "and action-oriented based on customer data. Never share PII."
     )
-    user = f"Question: {question}\n\nCustomer context:\n{context or 'General question'}"
+    safe_question = mask_pii(question)
+    safe_context = mask_pii(context) if context else "General question"
+    user = f"Question: {safe_question}\n\nCustomer context:\n{safe_context}"
     return system, user
 
 

@@ -340,6 +340,7 @@ The report includes `decision_inputs` so the outcome is auditable.
 | [`docs/monitoring_plan.md`](docs/monitoring_plan.md) | Alert thresholds, signals and response runbooks |
 | [`docs/deployment.md`](docs/deployment.md) | Container and Kubernetes security deployment notes |
 | [`docs/agentic_ai_design.md`](docs/agentic_ai_design.md) | Agent/RAG design prototype |
+| [`docs/privacy_policy.md`](docs/privacy_policy.md) | LLM data flow, PII masking and KVKK/GDPR policy |
 | [`docs/adr/`](docs/adr/) | Architecture decision records |
 
 ---

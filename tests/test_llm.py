@@ -69,6 +69,43 @@ def test_build_email_prompt_contains_context() -> None:
     assert "privacy-compliant" in system
 
 
+def test_mask_pii_expanded_patterns() -> None:
+    from src.agents.pii import mask_pii_obj
+
+    assert mask_pii("IBAN TR33 0006 1005 1978 6457 8413 26") == "IBAN [IBAN]"
+    assert mask_pii("TCKN 10000000146") == "TCKN [NATIONAL_ID]"
+    assert mask_pii("Call +90 532 123 45 67 now") == "Call [PHONE] now"
+    assert mask_pii("Host 192.168.1.10") == "Host [IPV4]"
+    masked = mask_pii_obj({"email": "a@b.com", "nested": ["555-123-4567"]})
+    assert masked["email"] == "[EMAIL]"
+    assert masked["nested"] == ["[PHONE]"]
+
+
+def test_build_email_prompt_minimizes_profile_and_financial_data(monkeypatch) -> None:
+    from src.agents import llm
+
+    profile = {
+        "name": "Alice",
+        "email": "alice@example.com",
+        "country": "UK",
+        "clv_tier": "high",
+        "total_spend_usd": 5000,
+        "total_orders": 12,
+    }
+    monkeypatch.setattr(llm.settings, "llm_allow_financial_context", False)
+    _, user = llm.build_email_prompt(profile, "context", "reason")
+    assert "Alice" not in user
+    assert "alice@example.com" not in user
+    assert "total_spend_usd" not in user
+    assert "total_orders" not in user
+    assert "country" in user
+
+    monkeypatch.setattr(llm.settings, "llm_allow_financial_context", True)
+    _, allowed_user = llm.build_email_prompt(profile, "context", "reason")
+    assert "total_spend_usd" in allowed_user
+    assert "alice@example.com" not in allowed_user
+
+
 def test_provider_timeout_retry_and_fallback_metadata(monkeypatch) -> None:
     import sys
     import types
