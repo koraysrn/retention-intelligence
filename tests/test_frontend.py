@@ -54,3 +54,8 @@ def test_frontend_client_has_auth_timeout_retry_and_states() -> None:
     assert "CustomerPanel" in app_source
     assert "InsightList" in app_source
     assert "KpiCard" in app_source
+    assert (root / "vitest.config.ts").exists()
+    assert (root / "src" / "__tests__" / "api.test.ts").exists()
+    assert (root / "src" / "__tests__" / "App.test.tsx").exists()
+    package_json = (root / "package.json").read_text(encoding="utf-8")
+    assert '"test": "vitest run"' in package_json
