@@ -73,9 +73,9 @@ class Settings(BaseSettings):
     session_ttl_seconds: int = 8 * 60 * 60
 
     # Rate limiting and request limits (in-process prototype defaults).
-    rate_limit_per_minute: int = 120
-    rate_limit_chat_per_minute: int = 30
-    login_rate_limit_per_minute: int = 10
+    rate_limit_per_minute: int = 1000
+    rate_limit_chat_per_minute: int = 120
+    login_rate_limit_per_minute: int = 60
     max_request_body_bytes: int = 256 * 1024
     request_timeout_seconds: float = 30.0
     max_concurrent_requests: int = 50
@@ -118,6 +118,8 @@ class Settings(BaseSettings):
                 )
         if self.session_ttl_seconds <= 0:
             raise ValueError("SESSION_TTL_SECONDS must be positive")
+        if "*" in self.cors_allowed_origins:
+            raise ValueError("CORS_ALLOWED_ORIGINS must be an explicit list, wildcard not allowed")
         return self
 
 
