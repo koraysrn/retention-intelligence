@@ -11,7 +11,7 @@ AS_OF ?=
 HORIZON ?= 90
 
 .PHONY: help setup data ingest dbt-run dbt-test dbt-build features train score \
-        ab-analyze ab-experiment pipeline test lint format typecheck run-api demo \
+        ab-analyze ab-experiment pipeline test test-scripts lint format typecheck run-api demo \
         infra-up infra-down agents clean-artifacts
 
 help: ## List commands
@@ -62,6 +62,9 @@ pipeline: ## End-to-end: data quality -> ingest -> dbt -> features -> train -> s
 
 test: ## Run the test suite with coverage
 	$(PYTHON) -m pytest --cov=src --cov-report=term-missing
+
+test-scripts: ## Scripts-layer tests with a dedicated coverage target
+	$(PYTHON) -m pytest --cov=scripts --cov-report=term-missing --cov-fail-under=20 tests/test_scripts.py
 
 lint: ## Ruff lint
 	$(PYTHON) -m ruff check src scripts tests

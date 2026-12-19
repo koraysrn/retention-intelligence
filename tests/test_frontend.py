@@ -22,9 +22,10 @@ def test_frontend_dist_exists() -> None:
 
 
 def test_frontend_client_has_auth_timeout_retry_and_states() -> None:
-    root = Path(__file__).resolve().parents[1] / "frontend" / "src"
-    api_source = (root / "api.ts").read_text(encoding="utf-8")
-    app_source = (root / "App.tsx").read_text(encoding="utf-8")
+    root = Path(__file__).resolve().parents[1] / "frontend"
+    api_source = (root / "src" / "api.ts").read_text(encoding="utf-8")
+    app_source = (root / "src" / "App.tsx").read_text(encoding="utf-8")
+    vite_source = (root / "vite.config.ts").read_text(encoding="utf-8")
     assert 'credentials: "same-origin"' in api_source
     assert "AbortController" in api_source
     assert "MAX_GET_RETRIES" in api_source
@@ -32,3 +33,8 @@ def test_frontend_client_has_auth_timeout_retry_and_states() -> None:
     assert "dashboardLoading" in app_source
     assert "dashboardError" in app_source
     assert "authRequired" in app_source
+    # Dev proxy injects the API key server-side and never exposes a VITE_ key.
+    assert "X-API-Key" in vite_source
+    assert "loadEnv" in vite_source
+    assert "VITE_API_KEY" not in vite_source
+    assert "localStorage" not in api_source

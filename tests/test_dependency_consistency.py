@@ -48,6 +48,10 @@ def test_alerts_config_covers_required_signals() -> None:
 def test_ci_installs_from_lock_file() -> None:
     workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     assert "uv sync --frozen" in workflow
+    assert "--cov=scripts" in workflow
+    makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
+    assert "test-scripts:" in makefile
+    assert "--cov=scripts" in makefile
 
 
 def test_ci_has_security_scans_pinned_actions_and_permissions() -> None:

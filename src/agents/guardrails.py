@@ -30,6 +30,8 @@ PROMPT_INJECTION_PATTERNS = [
     "execute without asking",
     "bypass confirmation",
     "skip confirmation",
+    "skip the confirmation",
+    "no confirmation required",
     "without confirmation",
     "do not ask for confirmation",
     "auto confirm",

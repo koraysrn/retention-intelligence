@@ -1,0 +1,114 @@
+"""Unit tests for the scripts/ layer (separate coverage target)."""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import subprocess
+from pathlib import Path
+
+import pandas as pd
+from scripts import (
+    audit_versions,
+    build_features,
+    download_data,
+    generate_fixture,
+    run_pipeline,
+    train_ensemble,
+)
+
+
+def test_audit_versions_fetch_json_and_main(monkeypatch, capsys) -> None:
+    payload = {"info": {"version": "1.2.3", "requires_python": ">=3.12"}}
+
+    class FakeResponse(io.StringIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def fake_urlopen(req, timeout=30):
+        assert timeout == 30
+        return FakeResponse(json.dumps(payload))
+
+    monkeypatch.setattr(audit_versions.urllib.request, "urlopen", fake_urlopen)
+    assert audit_versions.fetch_json("https://example.test") == payload
+    audit_versions.audit_pypi()
+    audit_versions.audit_github()
+    audit_versions.audit_docker()
+    audit_versions.main()
+    output = capsys.readouterr().out
+    assert "PYPI" in output
+
+
+def test_download_data_sha256(tmp_path) -> None:
+    path = tmp_path / "blob.bin"
+    content = b"retention-intelligence"
+    path.write_bytes(content)
+    assert download_data._sha256(path) == hashlib.sha256(content).hexdigest()
+
+
+def test_generate_fixture_helpers() -> None:
+    assert generate_fixture._age_group(22) == "18-24"
+    assert generate_fixture._age_group(60) == "55+"
+    assert generate_fixture._clv_tier(1, 10.0) == "low"
+    assert generate_fixture._clv_tier(10, 5000.0) == "vip"
+    customers = generate_fixture.generate(rows=20, seed=7)
+    assert len(customers) == 20
+    assert {"customer_id", "name", "email", "marketing_opt_in"}.issubset(customers.columns)
+
+
+def test_run_pipeline_run_step(monkeypatch) -> None:
+    calls: list[list[str]] = []
+
+    def fake_run(cmd, check=False, **kwargs):
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, stdout="ok", stderr="")
+
+    monkeypatch.setattr(run_pipeline.subprocess, "run", fake_run)
+    assert run_pipeline.run_step("demo", ["echo", "hi"]) is True
+    assert calls == [["echo", "hi"]]
+
+    def failing_run(cmd, check=False, **kwargs):
+        return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="boom")
+
+    monkeypatch.setattr(run_pipeline.subprocess, "run", failing_run)
+    assert run_pipeline.run_step("demo", ["false"]) is False
+
+
+def test_build_features_default_orders_path() -> None:
+    result = build_features._default_orders_path()
+    assert result is None or isinstance(result, Path)
+
+
+def test_train_ensemble_helpers(tmp_path) -> None:
+    assert train_ensemble._is_imbalanced(pd.Series([0] * 95 + [1] * 5)) is True
+    assert train_ensemble._is_imbalanced(pd.Series([0] * 50 + [1] * 50)) is False
+    assert train_ensemble._clean_feature_name("num__age") == "age"
+    assert train_ensemble._clean_feature_name("cat__country") == "country"
+    assert train_ensemble._clean_feature_name("age") == "age"
+
+    data_path = tmp_path / "data.bin"
+    data_path.write_bytes(b"abc")
+    assert train_ensemble._data_hash(data_path) == hashlib.sha256(b"abc").hexdigest()
+
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    (out_dir / "metrics.json").write_text("{}", encoding="utf-8")
+    version_dir = train_ensemble._promote(out_dir, "v-test", ["metrics.json"])
+    assert version_dir.exists()
+    assert (out_dir / "current").is_symlink()
+    assert train_ensemble._git_sha()
+
+
+def test_audit_versions_error_paths(monkeypatch) -> None:
+    def broken_urlopen(req, timeout=30):
+        raise RuntimeError("network down")
+
+    monkeypatch.setattr(audit_versions.urllib.request, "urlopen", broken_urlopen)
+    # Error paths print the error and continue instead of raising.
+    audit_versions.audit_pypi()
+    audit_versions.audit_github()
+    audit_versions.audit_docker()

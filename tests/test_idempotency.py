@@ -88,3 +88,41 @@ def test_audit_log_appends_are_not_corrupted_by_concurrency(tmp_path, monkeypatc
     assert len(lines) == 50
     parsed = [json.loads(line) for line in lines]
     assert sorted(record["index"] for record in parsed) == list(range(50))
+
+
+def test_concurrent_action_send_is_idempotent(tmp_path, monkeypatch) -> None:
+    import pandas as pd
+    from src.agents.actions import send_coupon_to_risk_segment
+    from src.channels.notifier import ChannelNotifier
+
+    monkeypatch.setattr(actions, "AUDIT_LOG", tmp_path / "audit.jsonl")
+    store = IdempotencyStore(tmp_path / "action.sqlite3", ttl_seconds=60)
+    scores = pd.DataFrame(
+        {
+            "customer_id": ["C1", "C2"],
+            "churn_probability": [0.9, 0.8],
+            "risk_tier": ["high", "high"],
+            "marketing_opt_in": [True, True],
+            "model_version": ["v1", "v1"],
+        }
+    )
+    barrier = threading.Barrier(8)
+
+    def send(_: int) -> dict:
+        notifier = ChannelNotifier(enabled_channels=["email"])
+        barrier.wait()
+        return send_coupon_to_risk_segment(
+            discount_pct=15,
+            validity_days=7,
+            notifier=notifier,
+            scores=scores,
+            confirm=True,
+            idempotency_key="shared-action-key",
+            idempotency_store=store,
+        )
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(send, range(8)))
+
+    assert sum(result["sent"] for result in results) == 2
+    assert sum(1 for result in results if result.get("duplicate")) == 7
