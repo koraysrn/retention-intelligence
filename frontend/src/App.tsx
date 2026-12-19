@@ -379,12 +379,14 @@ export default function App() {
   const [chatInput, setChatInput] = useState("");
   const [typing, setTyping] = useState(false);
   const [dashboardError, setDashboardError] = useState("");
+  const [dashboardLoading, setDashboardLoading] = useState(true);
   const [authRequired, setAuthRequired] = useState(false);
   const [apiKeyInput, setApiKeyInput] = useState("");
   const [signingIn, setSigningIn] = useState(false);
 
   const loadDashboard = useCallback(async () => {
     setDashboardError("");
+    setDashboardLoading(true);
     try {
       const [summaryRes, insightsRes, populationRes] = await Promise.all([
         getSummary(),
@@ -398,6 +400,8 @@ export default function App() {
     } catch (err) {
       setAuthRequired(isUnauthorized(err));
       setDashboardError(errorMessage(err, "Failed to load dashboard data."));
+    } finally {
+      setDashboardLoading(false);
     }
   }, []);
 
@@ -760,7 +764,15 @@ export default function App() {
             gap: 16,
           }}
         >
-          {dashboardError ? (
+          {dashboardLoading ? (
+            <Card>
+              <div style={{ color: colors.muted, fontSize: "0.88rem" }}>
+                Loading dashboard data...
+              </div>
+            </Card>
+          ) : null}
+
+          {!dashboardLoading && dashboardError ? (
             <Card style={{ borderColor: colors.high, background: "#fef2f2" }}>
               <div style={{ color: colors.high, fontSize: "0.88rem", fontWeight: 600 }}>
                 {dashboardError}
@@ -829,6 +841,20 @@ export default function App() {
             </Card>
           ) : null}
 
+          {!dashboardLoading &&
+          !dashboardError &&
+          summary &&
+          summary.available === false ? (
+            <Card>
+              <div style={{ color: colors.muted, fontSize: "0.88rem" }}>
+                No scored data is available yet. Run the batch scoring pipeline to populate
+                the dashboard.
+              </div>
+            </Card>
+          ) : null}
+
+          {!dashboardLoading && !dashboardError && summary?.available !== false ? (
+            <>
           {/* KPIs */}
           <section
             style={{
@@ -1310,6 +1336,8 @@ export default function App() {
               </div>
             </Card>
           </div>
+          </>
+          ) : null}
         </div>
       </main>
     </div>

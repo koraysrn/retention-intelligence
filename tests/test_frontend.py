@@ -19,3 +19,16 @@ DIST = Path(__file__).resolve().parents[1] / "frontend" / "dist"
 )
 def test_frontend_dist_exists() -> None:
     assert (DIST / "index.html").exists()
+
+
+def test_frontend_client_has_auth_timeout_retry_and_states() -> None:
+    root = Path(__file__).resolve().parents[1] / "frontend" / "src"
+    api_source = (root / "api.ts").read_text(encoding="utf-8")
+    app_source = (root / "App.tsx").read_text(encoding="utf-8")
+    assert 'credentials: "same-origin"' in api_source
+    assert "AbortController" in api_source
+    assert "MAX_GET_RETRIES" in api_source
+    assert "buildHeaders" in api_source
+    assert "dashboardLoading" in app_source
+    assert "dashboardError" in app_source
+    assert "authRequired" in app_source
