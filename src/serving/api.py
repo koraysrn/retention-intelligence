@@ -34,7 +34,7 @@ from src.serving.batch_score import (
     assign_risk_tier,
     load_model,
 )
-from src.serving.middleware import HardeningMiddleware
+from src.serving.middleware import HardeningMiddleware, configure_cors, parse_cors_origins
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +42,7 @@ FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 
 app = FastAPI(title="Churn Risk API", version="0.1.0")
 app.add_middleware(HardeningMiddleware)
+configure_cors(app, parse_cors_origins(settings.cors_allowed_origins))
 
 # The frontend build is optional at import time (e.g. CI test jobs do not
 # build the dashboard); mount it only when present.

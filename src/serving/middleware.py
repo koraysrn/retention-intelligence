@@ -12,6 +12,8 @@ import threading
 import time
 from typing import Any
 
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from src.config import settings
@@ -71,6 +73,31 @@ _RATE_LIMITER = RateLimiter()
 def reset_rate_limiter() -> None:
     """Clear in-memory rate limit counters (tests and worker restarts)."""
     _RATE_LIMITER.reset()
+
+
+def parse_cors_origins(raw: str) -> list[str]:
+    """Parse an explicit comma-separated origin allowlist; wildcard is rejected."""
+    origins = [item.strip().rstrip("/") for item in raw.split(",") if item.strip()]
+    if any("*" in origin for origin in origins):
+        raise ValueError("Wildcard CORS origins are not allowed")
+    return origins
+
+
+def configure_cors(app: FastAPI, origins: list[str]) -> None:
+    """Enable explicit CORS only when separate origins are configured."""
+    if not origins:
+        return
+    if any("*" in origin for origin in origins):
+        raise ValueError("Wildcard CORS origins are not allowed")
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=origins,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+        allow_headers=["Content-Type", "X-API-Key", "Idempotency-Key"],
+        expose_headers=["X-Request-ID"],
+        max_age=600,
+    )
 
 
 def _bucket_and_limit(path: str) -> tuple[str, int]:

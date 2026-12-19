@@ -4,10 +4,18 @@ from __future__ import annotations
 
 import asyncio
 
+import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from src.config import settings
+from pydantic import ValidationError
+from src.config import Settings, settings
 from src.serving.api import app
-from src.serving.middleware import HardeningMiddleware, reset_rate_limiter
+from src.serving.middleware import (
+    HardeningMiddleware,
+    configure_cors,
+    parse_cors_origins,
+    reset_rate_limiter,
+)
 
 
 def test_security_headers_on_success_and_error() -> None:
@@ -86,6 +94,38 @@ def test_concurrency_limit_returns_503(monkeypatch) -> None:
     messages = asyncio.run(scenario())
     start = next(m for m in messages if m["type"] == "http.response.start")
     assert start["status"] == 503
+
+
+def test_cors_disabled_for_same_origin_app() -> None:
+    client = TestClient(app)
+    resp = client.get("/health", headers={"Origin": "https://evil.example"})
+    assert resp.status_code == 200
+    assert "access-control-allow-origin" not in resp.headers
+
+
+def test_cors_explicit_origin_allowlist() -> None:
+    assert parse_cors_origins("") == []
+    assert parse_cors_origins("https://app.example, https://admin.example/") == [
+        "https://app.example",
+        "https://admin.example",
+    ]
+    with pytest.raises(ValueError, match="Wildcard"):
+        parse_cors_origins("*")
+    with pytest.raises(ValidationError):
+        Settings(cors_allowed_origins="*", _env_file=None)
+
+    small = FastAPI()
+
+    @small.get("/hello")
+    def hello() -> dict[str, str]:
+        return {"ok": "yes"}
+
+    configure_cors(small, ["https://app.example"])
+    client = TestClient(small)
+    allowed = client.get("/hello", headers={"Origin": "https://app.example"})
+    assert allowed.headers["access-control-allow-origin"] == "https://app.example"
+    denied = client.get("/hello", headers={"Origin": "https://evil.example"})
+    assert "access-control-allow-origin" not in denied.headers
 
 
 async def _ok_send(send) -> None:
