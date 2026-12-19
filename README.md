@@ -11,6 +11,8 @@ Retention Intelligence is an end-to-end reference implementation for identifying
 
 > This is a **portfolio prototype**, not a production SaaS platform. The core churn, experimentation, and serving paths are implemented and tested; platform integrations that require external infrastructure are explicitly out of scope. See [Scope and limitations](#scope-and-limitations).
 
+Documentation uses four status labels: `implemented`, `prototype`, `planned` and `out-of-scope`. See [`docs/documentation_review.md`](docs/documentation_review.md) for the review process.
+
 ---
 
 ## Table of contents
@@ -341,6 +343,10 @@ The report includes `decision_inputs` so the outcome is auditable.
 | [`docs/deployment.md`](docs/deployment.md) | Container and Kubernetes security deployment notes |
 | [`docs/agentic_ai_design.md`](docs/agentic_ai_design.md) | Agent/RAG design prototype |
 | [`docs/privacy_policy.md`](docs/privacy_policy.md) | LLM data flow, PII masking and KVKK/GDPR policy |
+| [`docs/release_process.md`](docs/release_process.md) | Semantic versioning, tags, changelog and release notes |
+| [`docs/branch_protection.md`](docs/branch_protection.md) | Branch protection, required checks and Dependabot policy |
+| [`docs/scripts_inventory.md`](docs/scripts_inventory.md) | Script ownership and implementation status |
+| [`docs/documentation_review.md`](docs/documentation_review.md) | Status labels, diagram split and ADR review process |
 | [`docs/adr/`](docs/adr/) | Architecture decision records |
 
 ---

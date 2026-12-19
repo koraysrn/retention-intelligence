@@ -9,12 +9,16 @@ Status labels used throughout this document:
 - **implemented**: runs in this repository's default pipeline.
 - **prototype**: simplified in-repo implementation with documented limits.
 - **planned**: target design only; not wired into the repository.
+- **out-of-scope**: intentionally excluded from this repository and documented as such.
 
-> **Target vs current:** sections 1 and 2 describe the target platform shape.
-> The component status table in section 2.6 is the source of truth for what
-> the current code actually implements.
+> **Target vs current:** section 1.1 is the target platform shape. Section 1.2
+> shows the current implementation. The component status table in section 2.6
+> is the source of truth for what the current code actually implements.
+> Documentation changes follow [`docs/documentation_review.md`](documentation_review.md).
 
-## 1. High-Level Architecture
+## 1. Architecture Diagrams
+
+### 1.1 Target Architecture
 
 ```mermaid
 flowchart TB
@@ -55,6 +59,44 @@ flowchart TB
     ORCH --> RAG --> GEN --> GUARD --> ESC
     MON -->|"drift → retrain trigger"| TRAIN
     AB -->|"results → feature feedback"| FS
+```
+
+### 1.2 Current Implementation (repository status)
+
+```mermaid
+flowchart LR
+    subgraph IMP["Implemented in this repository"]
+        CSV["ecommerce_data.csv + orders fixture (implemented)"]
+        ING["scripts.ingest -> DuckDB (implemented)"]
+        DBT["dbt staging + as-of mart (implemented)"]
+        FEAT["scripts.build_features (implemented)"]
+        TRAIN["scripts.train_ensemble calibrated ensemble (implemented)"]
+        ART["versioned artifacts + serving_config.json (implemented)"]
+        SCORE["batch_score.py /predict /api/batch-score (implemented)"]
+        AB["stratified assignment + CUPED + sequential A/B (implemented)"]
+        DASH["React dashboard + FastAPI session auth (implemented)"]
+        MON["structured logs, metrics, drift CLI + CronJob (implemented)"]
+    end
+    subgraph PROTO["Prototype in this repository"]
+        STREAM["bounded in-memory event bus re-engagement (prototype)"]
+        AGENTS["LangGraph/sequential orchestrator + keyword RAG (prototype)"]
+        RAGV["embedding/vector retrieval abstraction + citations (prototype)"]
+        GUARD["input/output/tool guardrails + PII masking (implemented in prototype path)"]
+    end
+    subgraph PLAN["Planned / out-of-scope"]
+        EXT["Airbyte, Kafka/Kinesis, Feast, Snowflake/BigQuery, MLflow Registry (planned)"]
+        OOS["SSO/VPC/Vault, uplift modeling, GrowthBook/Statsig (out-of-scope)"]
+    end
+    CSV --> ING --> DBT --> FEAT --> TRAIN --> ART --> SCORE
+    SCORE --> AB
+    SCORE --> DASH
+    SCORE --> MON
+    MON -->|"drift / retrain"| TRAIN
+    CSV -.-> STREAM
+    MON -.-> AGENTS
+    AGENTS --> RAGV --> GUARD
+    EXT -.-> PLAN
+    OOS -.-> PLAN
 ```
 
 ## 2. Layer Responsibilities
@@ -131,7 +173,11 @@ flowchart TB
 | Feast feature store | planned | local parquet features instead |
 | Snowflake / BigQuery warehouse | planned | DuckDB only |
 | MLflow Registry | planned | optional MLflow logging, local artifacts authoritative |
-| pgvector production RAG | planned | in-memory keyword retrieval prototype |
+| pgvector production RAG | planned | embedding/vector abstraction + in-memory retriever prototype |
+| Enterprise SSO, VPC, secret manager, PII vault | out-of-scope | prototype uses API keys, session cookies and local signing keys |
+| Uplift modeling / Qini curves | out-of-scope | propensity risk model + A/B experiment instead (ADR 0004) |
+| GrowthBook / Statsig experimentation platform | out-of-scope | in-repo stratified assignment and analysis |
+| True real-time Kafka ingestion | planned | bounded in-memory event bus prototype only |
 
 ## 3. Data Flow (Point-in-time Correctness)
 
