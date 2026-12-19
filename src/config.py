@@ -110,6 +110,10 @@ class Settings(BaseSettings):
     max_concurrent_requests: int = 50
     cors_allowed_origins: str = ""
 
+    # Streaming / monitoring
+    streaming_discount_pct: float = 10.0
+    streaming_max_queue_size: int = 1000
+
     # Action safety limits
     action_budget_limit: float = 10_000.0
     action_max_recipients: int = 100

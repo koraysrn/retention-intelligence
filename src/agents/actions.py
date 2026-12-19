@@ -121,6 +121,27 @@ def _parse_consent(series: pd.Series) -> pd.Series | None:
     return normalized.isin(_TRUE_CONSENT_VALUES)
 
 
+def customer_has_marketing_consent(
+    customer_id: str, consent: pd.DataFrame | None = None
+) -> bool:
+    """Fail-closed marketing consent lookup for streaming automations."""
+    frame = consent if consent is not None else _load_consent()
+    if (
+        frame is None
+        or frame.empty
+        or "customer_id" not in frame.columns
+        or "marketing_opt_in" not in frame.columns
+    ):
+        return False
+    mask = frame["customer_id"].astype(str) == str(customer_id)
+    if not mask.any():
+        return False
+    parsed = _parse_consent(frame.loc[mask, "marketing_opt_in"])
+    if parsed is None:
+        return False
+    return bool(parsed.all())
+
+
 def _block_missing_consent(*, actor: str, role: str, model_version: str) -> dict:
     """Block the action and append a rejection record to the audit log."""
     _audit(

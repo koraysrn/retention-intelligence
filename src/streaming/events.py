@@ -32,13 +32,24 @@ class Event:
         )
 
 
-class InMemoryEventBus:
-    """In-memory FIFO event bus (test/prototype)."""
+class QueueFullError(RuntimeError):
+    """Raised when the in-memory event bus reaches its backpressure limit."""
 
-    def __init__(self) -> None:
+
+class InMemoryEventBus:
+    """In-memory FIFO event bus with a bounded queue (backpressure)."""
+
+    def __init__(self, max_queue_size: int = 1000) -> None:
+        if max_queue_size < 1:
+            raise ValueError("max_queue_size must be positive")
+        self.max_queue_size = int(max_queue_size)
         self._events: list[Event] = []
 
     def produce(self, event: Event) -> None:
+        if len(self._events) >= self.max_queue_size:
+            raise QueueFullError(
+                f"Event bus queue is full ({self.max_queue_size} events); apply backpressure"
+            )
         self._events.append(event)
 
     def poll(self, max_events: int = 100) -> list[Event]:
@@ -53,9 +64,14 @@ class InMemoryEventBus:
 class EventProducer:
     """Event producer; uses an in-memory bus when no broker is provided."""
 
-    def __init__(self, broker: str | None = None, bus: InMemoryEventBus | None = None) -> None:
+    def __init__(
+        self,
+        broker: str | None = None,
+        bus: InMemoryEventBus | None = None,
+        max_queue_size: int = 1000,
+    ) -> None:
         self.broker = broker
-        self._bus = bus or InMemoryEventBus()
+        self._bus = bus or InMemoryEventBus(max_queue_size=max_queue_size)
 
     def produce(self, event: Event) -> None:
         if self.broker:
