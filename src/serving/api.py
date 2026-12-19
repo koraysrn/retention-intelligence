@@ -39,14 +39,21 @@ from src.serving.batch_score import (
     load_serving_config,
 )
 from src.serving.middleware import HardeningMiddleware, configure_cors, parse_cors_origins
+from src.serving.observability import (
+    ObservabilityMiddleware,
+    configure_logging,
+    metrics,
+)
 from src.serving.validation import validate_feature_payload
 
 logger = logging.getLogger(__name__)
+configure_logging()
 
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 
 app = FastAPI(title="Churn Risk API", version="0.1.0")
 app.add_middleware(HardeningMiddleware)
+app.add_middleware(ObservabilityMiddleware)
 configure_cors(app, parse_cors_origins(settings.cors_allowed_origins))
 
 # The frontend build is optional at import time (e.g. CI test jobs do not
@@ -284,7 +291,48 @@ def index() -> FileResponse:
 
 @app.get("/health")
 def health() -> dict[str, str]:
+    """Liveness probe: the process is running and able to answer requests."""
     return {"status": "ok"}
+
+
+@app.get("/health/live")
+def health_live() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@app.get("/health/ready")
+def health_ready(response: Response) -> dict[str, Any]:
+    """Readiness probe: model artifact, serving config and data are usable."""
+    from src.serving.artifacts import ArtifactIntegrityError, verify_model_artifact
+
+    checks: dict[str, bool] = {
+        "raw_data": settings.ecommerce_data.exists(),
+        "scores": (settings.data_processed / "scores.parquet").exists(),
+        "serving_config": DEFAULT_SERVING_CONFIG.exists(),
+        "model_artifact": DEFAULT_MODEL_PATH.exists(),
+    }
+    try:
+        if checks["model_artifact"]:
+            verify_model_artifact(DEFAULT_MODEL_PATH)
+        else:
+            checks["artifact_signature"] = False
+    except ArtifactIntegrityError:
+        checks["artifact_signature"] = False
+    else:
+        checks["artifact_signature"] = checks["model_artifact"]
+    ready = all(checks.values())
+    if not ready:
+        response.status_code = 503
+    return {"status": "ok" if ready else "not_ready", "checks": checks}
+
+
+@app.get("/metrics")
+def prometheus_metrics() -> Response:
+    """Expose basic in-process metrics in Prometheus text format."""
+    return Response(
+        content=metrics.render_prometheus(),
+        media_type="text/plain; version=0.0.4; charset=utf-8",
+    )
 
 
 @app.post("/api/session", response_model=SessionResponse)
@@ -993,6 +1041,7 @@ def run() -> None:
     parser.add_argument("--port", type=int, default=settings.serving_port)
     args = parser.parse_args()
 
+    configure_logging()
     uvicorn.run(app, host=args.host, port=args.port)
 
 
