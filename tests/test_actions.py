@@ -1,7 +1,10 @@
 """Agent action (tools) tests."""
 
+import json
+
 import pandas as pd
 import pytest
+from src.agents import actions
 from src.agents.actions import (
     execute_tool,
     list_risk_segments,
@@ -88,6 +91,72 @@ def test_send_coupon_respects_consent() -> None:
     assert result["sent"] == 1
 
 
+def test_send_coupon_blocks_without_consent_source(monkeypatch, tmp_path) -> None:
+    audit_path = tmp_path / "audit.jsonl"
+    monkeypatch.setattr(actions, "AUDIT_LOG", audit_path)
+    scores = _scores().drop(columns=["marketing_opt_in"])
+    notifier = ChannelNotifier(enabled_channels=["email"])
+    result = send_coupon_to_risk_segment(
+        discount_pct=15,
+        validity_days=7,
+        notifier=notifier,
+        scores=scores,
+        consent=pd.DataFrame(columns=["customer_id", "marketing_opt_in"]),
+        confirm=True,
+        idempotency_key="missing-consent-source",
+    )
+    assert result["sent"] == 0
+    assert result["blocked_reason"] == "missing_consent"
+    assert len(notifier.sent) == 0
+    records = [json.loads(line) for line in audit_path.read_text(encoding="utf-8").splitlines()]
+    assert records[-1]["reason"] == "missing_consent"
+    assert records[-1]["sent"] == 0
+
+
+def test_send_coupon_blocks_on_unreadable_consent(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(actions, "AUDIT_LOG", tmp_path / "audit.jsonl")
+    scores = _scores().drop(columns=["marketing_opt_in"])
+    consent = pd.DataFrame(
+        {"customer_id": ["C1", "C2", "C3", "C4"], "marketing_opt_in": ["yes", "maybe", "no", "no"]}
+    )
+    notifier = ChannelNotifier(enabled_channels=["email"])
+    result = send_coupon_to_risk_segment(
+        discount_pct=15,
+        validity_days=7,
+        notifier=notifier,
+        scores=scores,
+        consent=consent,
+        confirm=True,
+        idempotency_key="unreadable-consent",
+    )
+    assert result["sent"] == 0
+    assert result["blocked_reason"] == "missing_consent"
+    assert len(notifier.sent) == 0
+
+
+def test_send_coupon_uses_customer_source_consent(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(actions, "AUDIT_LOG", tmp_path / "audit.jsonl")
+    scores = _scores().drop(columns=["marketing_opt_in"])
+    consent = pd.DataFrame(
+        {
+            "customer_id": ["C1", "C2", "C3", "C4"],
+            "marketing_opt_in": [True, False, True, False],
+        }
+    )
+    notifier = ChannelNotifier(enabled_channels=["email"])
+    result = send_coupon_to_risk_segment(
+        discount_pct=15,
+        validity_days=7,
+        notifier=notifier,
+        scores=scores,
+        consent=consent,
+        confirm=True,
+        idempotency_key="customer-source-consent",
+    )
+    assert result["sent"] == 1
+    assert result["consent_source"] == "customer_source"
+
+
 def test_send_coupon_respects_budget() -> None:
     notifier = ChannelNotifier(enabled_channels=["email"])
     result = send_coupon_to_risk_segment(
@@ -122,6 +191,49 @@ def test_list_risk_segments() -> None:
 def test_execute_tool_dispatch() -> None:
     result = execute_tool("list_risk_segments", {}, scores=_scores())
     assert result["segments"]["high"] == 2
+
+
+def test_execute_tool_ignores_llm_confirm_flag(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(actions, "AUDIT_LOG", tmp_path / "audit.jsonl")
+    notifier = ChannelNotifier(enabled_channels=["email"])
+    result = execute_tool(
+        "send_coupon_to_risk_segment",
+        {
+            "discount_pct": 15,
+            "validity_days": 7,
+            "channel": "email",
+            "confirm": True,
+            "idempotency_key": "llm-key",
+        },
+        scores=_scores(),
+        notifier=notifier,
+        confirm=False,
+        idempotency_key=None,
+    )
+    assert result["sent"] == 0
+    assert result["requires_confirmation"] is True
+    assert len(notifier.sent) == 0
+
+
+def test_execute_tool_uses_server_idempotency_key(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(actions, "AUDIT_LOG", tmp_path / "audit.jsonl")
+    notifier = ChannelNotifier(enabled_channels=["email"])
+    result = execute_tool(
+        "send_coupon_to_risk_segment",
+        {
+            "discount_pct": 15,
+            "validity_days": 7,
+            "channel": "email",
+            "confirm": False,
+            "idempotency_key": "llm-key",
+        },
+        scores=_scores(),
+        notifier=notifier,
+        confirm=True,
+        idempotency_key="http-key",
+    )
+    assert result["sent"] == 2
+    assert result["idempotency_key"] == "http-key"
 
 
 def test_execute_tool_unknown_raises() -> None:
