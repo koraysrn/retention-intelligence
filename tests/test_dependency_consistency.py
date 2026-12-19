@@ -70,3 +70,18 @@ def test_ci_has_security_scans_pinned_actions_and_permissions() -> None:
         line = next(line for line in workflow.splitlines() if action in line)
         ref = line.split("@")[1].split()[0]
         assert len(ref) == 40 and all(c in "0123456789abcdef" for c in ref)
+
+
+def test_ci_matrix_matches_requires_python_and_visible_gates() -> None:
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    requires = pyproject["project"]["requires-python"]
+    assert requires.startswith(">=3.12")
+    workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert 'python-version: ["3.12", "3.15"]' in workflow
+    assert "pull_request:" in workflow
+    assert "--cov-fail-under=70" in workflow
+    assert "name: dbt" in workflow
+    assert "dbt build" in workflow
+    assert "name: Frontend Tests" in workflow
+    assert "npm test" in workflow
+    assert "name: Security Scans" in workflow

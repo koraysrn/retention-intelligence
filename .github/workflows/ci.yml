@@ -40,8 +40,9 @@ jobs:
     permissions:
       contents: read
     strategy:
+      fail-fast: false
       matrix:
-        python-version: ["3.15"]
+        python-version: ["3.12", "3.15"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -53,6 +54,7 @@ jobs:
         # optional LangGraph/LangChain extras is unnecessary in CI.
         run: uv sync --frozen --extra ml --extra experiment --extra serving --extra dbt --extra dev
       - name: Fix dbt on Python 3.15
+        if: matrix.python-version == '3.15'
         run: uv pip install --python .venv/bin/python --no-deps "mashumaro>=3.18"
       - name: Prepare fixture artifacts
         run: |
@@ -64,14 +66,37 @@ jobs:
           .venv/bin/python -m scripts.train_ensemble
           .venv/bin/python -m src.serving.batch_score
           .venv/bin/python -m scripts.train_customer_models
-      - name: Pytest
-        run: .venv/bin/pytest --cov=src --cov-report=xml
+      - name: Pytest and coverage gate
+        run: .venv/bin/pytest --cov=src --cov-report=xml --cov-report=term-missing --cov-fail-under=70
       - name: Scripts coverage
         run: .venv/bin/pytest --cov=scripts --cov-report=term-missing --cov-fail-under=20 tests/test_scripts.py
       - name: Upload coverage
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           file: coverage.xml
+
+  dbt:
+    name: dbt
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.15"
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - name: Install dbt extras from lock
+        run: uv sync --frozen --extra dbt
+      - name: Fix dbt on Python 3.15
+        run: uv pip install --python .venv/bin/python --no-deps "mashumaro>=3.18"
+      - name: Prepare fixture warehouse
+        run: |
+          cp dbt/profiles.example.yml dbt/profiles.yml
+          .venv/bin/python -m scripts.download_data
+          .venv/bin/python -m scripts.ingest
+      - name: dbt build and tests
+        run: .venv/bin/dbt build --project-dir dbt --profiles-dir dbt
 
   security:
     name: Security Scans
@@ -129,3 +154,23 @@ jobs:
         run: npm test
       - name: Type-check & build
         run: npm run build
+
+  frontend-tests:
+    name: Frontend Tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Run Vitest API and component tests
+        run: npm test
