@@ -163,3 +163,36 @@ def test_multiple_metric_correction() -> None:
     adjusted = multiple_metric_correction({"a": 0.01, "b": 0.04})
     assert adjusted["a"] == pytest.approx(0.02)
     assert adjusted["b"] == pytest.approx(0.08)
+
+
+def test_guardrails_included_in_multiplicity_and_simulated_flag() -> None:
+    assignment = pd.Series(["control", "treatment"] * 1000)
+    data = simulate_outcomes(assignment, seed=7, baseline_churn=0.5, treatment_effect=0.2)
+    report = analyze_experiment(data, alpha=0.05)
+    assert "guardrail_unsubscribe" in report["adjusted_p_values"]
+    assert "guardrail_complaint" in report["adjusted_p_values"]
+    assert report["decision_inputs"]["guardrail_p_values_in_multiplicity"] == [
+        "guardrail_complaint",
+        "guardrail_unsubscribe",
+    ]
+    assert report["simulated"] is False
+    assert analyze_experiment(data, simulated=True)["simulated"] is True
+
+
+def test_decision_uses_adjusted_p_value_and_sequential_boundary() -> None:
+    rng = np.random.default_rng(3)
+    n = 5000
+    control_churn = (rng.random(n) < 0.5).astype(int)
+    treatment_churn = (rng.random(n) < 0.3).astype(int)
+    churn = pd.Series(np.concatenate([control_churn, treatment_churn]))
+    assignment = pd.Series(["control"] * n + ["treatment"] * n)
+    revenue = pd.Series(np.where(churn == 0, 300.0, 0.0))
+    data = pd.DataFrame({"assignment": assignment, "churn": churn, "revenue": revenue})
+    early = analyze_experiment(data, information_fraction=0.001)
+    assert early["sequential"]["can_stop"] is False
+    assert early["decision_inputs"]["churn_significant"] is False
+    assert early["decision"] == "HOLD"
+    final = analyze_experiment(data)
+    assert final["decision_inputs"]["churn_adjusted_p_value"] <= final["churn_test"]["p_value"]
+    assert final["decision_inputs"]["sequential_can_stop"] is True
+    assert final["decision"] == "LAUNCH"

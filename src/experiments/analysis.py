@@ -203,6 +203,7 @@ def analyze_experiment(
     revenue_non_inferiority_margin: float = 0.0,
     information_fraction: float = 1.0,
     apply_multiplicity: bool = True,
+    simulated: bool = False,
 ) -> dict:
     """Analyze experiment data end-to-end and produce a decision report."""
     required = {"assignment", "churn"}
@@ -270,38 +271,52 @@ def analyze_experiment(
 
     # Guardrails (only when the columns exist).
     guardrails: dict[str, dict] = {}
+    guardrail_tests: dict[str, ProportionsTestResult] = {}
     for col in ("unsubscribe", "complaint"):
         if col in data.columns:
             c = data.loc[control_mask, col]
             t = data.loc[treatment_mask, col]
             test = proportions_z_test(c, t, alpha)
-            guardrails[col] = {
-                "control_rate": test.p1,
-                "treatment_rate": test.p2,
-                "p_value": test.p_value,
-                "passed": not (test.significant and test.p2 > test.p1),
-            }
+            guardrail_tests[col] = test
+            p_values[f"guardrail_{col}"] = test.p_value
+
+    adjusted_p_values: dict[str, float] = dict(p_values)
+    multiplicity_applied = False
+    if apply_multiplicity and len(p_values) > 1:
+        adjusted_p_values = multiple_metric_correction(p_values, method="holm")
+        multiplicity_applied = True
+        report["adjusted_p_values"] = adjusted_p_values
+        report["multiplicity_method"] = "holm"
+
+    for col, test in guardrail_tests.items():
+        adjusted_p = adjusted_p_values.get(f"guardrail_{col}", test.p_value)
+        guardrails[col] = {
+            "control_rate": test.p1,
+            "treatment_rate": test.p2,
+            "p_value": test.p_value,
+            "adjusted_p_value": adjusted_p,
+            "passed": not ((adjusted_p < alpha) and test.p2 > test.p1),
+        }
     guardrails_passed = all(g["passed"] for g in guardrails.values())
     report["guardrails"] = guardrails
     report["guardrails_passed"] = guardrails_passed
 
-    if apply_multiplicity and len(p_values) > 1:
-        report["adjusted_p_values"] = multiple_metric_correction(p_values, method="holm")
-        report["multiplicity_method"] = "holm"
-
     # Sequential test: only declare significance if the observed z exceeds the
     # O'Brien-Fleming boundary for the current information fraction.
     boundary = obrien_fleming_boundary(information_fraction, alpha)
+    sequential_can_stop = bool(abs(churn_test.z_stat) >= boundary)
     report["sequential"] = {
         "information_fraction": float(information_fraction),
         "obrien_fleming_z": boundary,
         "observed_abs_z": abs(churn_test.z_stat),
         "alpha_spent": lan_demets_alpha_spent(information_fraction, alpha),
-        "can_stop": bool(abs(churn_test.z_stat) >= boundary),
+        "can_stop": sequential_can_stop,
     }
 
-    # Decision rule with practical significance + non-inferiority.
-    churn_sig = churn_test.significant
+    # Decision rule with multiplicity-adjusted p-values, sequential boundary,
+    # practical significance and non-inferiority.
+    churn_adjusted_p = adjusted_p_values.get("churn", churn_test.p_value)
+    churn_sig = bool((churn_adjusted_p < alpha) and sequential_can_stop)
     churn_direction = churn_test.p2 < churn_test.p1
     practical = (churn_test.p1 - churn_test.p2) >= float(mde_absolute)
     churn_wins = churn_sig and churn_direction and practical
@@ -317,13 +332,20 @@ def analyze_experiment(
     report["decision"] = decision
     report["decision_inputs"] = {
         "churn_significant": churn_sig,
+        "churn_p_value": churn_test.p_value,
+        "churn_adjusted_p_value": churn_adjusted_p,
+        "multiplicity_applied": multiplicity_applied,
+        "sequential_can_stop": sequential_can_stop,
         "churn_direction_improved": churn_direction,
         "practical_significance": practical,
         "net_non_inferior": net_non_inferior,
         "guardrails_passed": guardrails_passed,
+        "guardrail_p_values_in_multiplicity": sorted(
+            key for key in p_values if key.startswith("guardrail_")
+        ),
         "mde_absolute": float(mde_absolute),
     }
-    report["simulated"] = True
+    report["simulated"] = bool(simulated)
     return report
 
 
@@ -347,7 +369,7 @@ def main() -> None:
         baseline_churn=args.baseline,
         treatment_effect=args.effect,
     )
-    report = analyze_experiment(outcomes, args.alpha)
+    report = analyze_experiment(outcomes, args.alpha, simulated=True)
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with args.out.open("w", encoding="utf-8") as f:
