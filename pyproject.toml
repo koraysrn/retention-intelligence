@@ -128,3 +128,9 @@ markers = [
 source = ["src"]
 # api.py is included so auth/PII endpoints are measured in CI.
 omit = []
+
+[tool.coverage.report]
+# Global minimum coverage gate for src/ (scripts/ has its own target in CI).
+fail_under = 70
+show_missing = true
+skip_covered = true

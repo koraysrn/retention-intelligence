@@ -25,13 +25,26 @@ if str(PROJECT_ROOT) not in sys.path:
 @pytest.fixture(autouse=True)
 def _isolate_idempotency_store(tmp_path, monkeypatch):
     """Keep each test independent from the local idempotency database."""
-    from src.agents import actions
     from src.config import settings
 
     monkeypatch.setattr(settings, "idempotency_db", tmp_path / "idempotency.sqlite3")
-    monkeypatch.setattr(actions, "_IDEMPOTENCY_STORE", None)
+
+
+@pytest.fixture(autouse=True)
+def _reset_global_state():
+    """Reset module-level caches, metrics and rate limiter between tests."""
+    from src.serving import dashboard, inference, middleware, observability, profiles
+
+    def reset() -> None:
+        profiles.reset_caches()
+        dashboard.reset_dashboard_caches()
+        inference.reset_caches()
+        middleware.reset_rate_limiter()
+        observability.reset_metrics()
+
+    reset()
     yield
-    monkeypatch.setattr(actions, "_IDEMPOTENCY_STORE", None)
+    reset()
 
 
 @pytest.fixture(scope="session")

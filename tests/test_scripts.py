@@ -46,6 +46,33 @@ def test_audit_versions_fetch_json_and_main(monkeypatch, capsys) -> None:
     assert "PYPI" in output
 
 
+def test_coverage_gates_are_configured() -> None:
+    import tomllib
+
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert pyproject["tool"]["coverage"]["report"]["fail_under"] >= 70
+    assert pyproject["tool"]["coverage"]["run"]["source"] == ["src"]
+    makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
+    assert "--cov=scripts" in makefile
+    assert "--cov-fail-under=" in makefile
+    workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert "--cov=scripts" in workflow
+    assert "--cov-fail-under=" in workflow
+
+
+def test_global_state_has_reset_hooks() -> None:
+    from src.serving import dashboard, inference, middleware, observability, profiles
+
+    for module in (profiles, dashboard, inference):
+        assert hasattr(module, "reset_caches") or hasattr(module, "reset_dashboard_caches")
+    assert hasattr(middleware, "reset_rate_limiter")
+    assert hasattr(observability, "reset_metrics")
+    conftest = (ROOT / "tests" / "conftest.py").read_text(encoding="utf-8")
+    assert "_reset_global_state" in conftest
+    assert "reset_rate_limiter" in conftest
+    assert "_IDEMPOTENCY_STORE" not in conftest
+
+
 def test_download_data_sha256(tmp_path) -> None:
     path = tmp_path / "blob.bin"
     content = b"retention-intelligence"

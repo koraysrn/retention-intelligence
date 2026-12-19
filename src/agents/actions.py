@@ -32,7 +32,6 @@ from src.config import settings
 MAX_DISCOUNT_PCT = 30.0
 AUDIT_LOG = settings.artifacts_dir / "action_audit.jsonl"
 _AUDIT_LOCK = threading.Lock()
-_IDEMPOTENCY_STORE: IdempotencyStore | None = None
 _TRUE_CONSENT_VALUES = {"true", "1", "yes", "y", "t"}
 _FALSE_CONSENT_VALUES = {"false", "0", "no", "n", "f"}
 
@@ -161,13 +160,9 @@ def _block_missing_consent(*, actor: str, role: str, model_version: str) -> dict
     }
 
 
-def _get_idempotency_store() -> IdempotencyStore:
-    global _IDEMPOTENCY_STORE
-    if _IDEMPOTENCY_STORE is None:
-        _IDEMPOTENCY_STORE = IdempotencyStore(
-            settings.idempotency_db, settings.idempotency_ttl_seconds
-        )
-    return _IDEMPOTENCY_STORE
+def get_idempotency_store() -> IdempotencyStore:
+    """Dependency factory for the durable idempotency store."""
+    return IdempotencyStore(settings.idempotency_db, settings.idempotency_ttl_seconds)
 
 
 def _audit(record: dict) -> None:
@@ -247,7 +242,7 @@ def send_coupon_to_risk_segment(
 
     key = idempotency_key or f"auto-{uuid.uuid4().hex}"
     key_generated = not bool(idempotency_key)
-    store = idempotency_store or _get_idempotency_store()
+    store = idempotency_store or get_idempotency_store()
 
     df = scores if scores is not None else _load_scores()
     if df.empty:
