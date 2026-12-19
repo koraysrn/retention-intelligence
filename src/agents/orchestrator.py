@@ -23,7 +23,7 @@ from src.agents.escalation import (
     determine_priority,
     should_escalate,
 )
-from src.agents.guardrails import llm_judge, run_guardrails
+from src.agents.guardrails import TrustLevel, fence_untrusted_content, llm_judge, run_guardrails
 from src.agents.llm import LLMClient, build_email_prompt, mask_pii
 from src.agents.rag import RAGRetriever, RetrievalResult
 from src.config import PROJECT_ROOT, load_yaml, settings
@@ -102,7 +102,7 @@ def _rag_node(state: AgentState) -> AgentState:
 def _generation_node(state: AgentState) -> AgentState:
     system, user = build_email_prompt(
         state.get("profile", {}),
-        state.get("context", ""),
+        fence_untrusted_content(state.get("context", ""), TrustLevel.RAG_CONTENT),
         state.get("risk_reason", ""),
     )
     resp = LLMClient().complete(system, user)

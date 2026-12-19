@@ -8,7 +8,9 @@ Two-stage validation:
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
+from enum import StrEnum
 
 from src.agents.llm import mask_pii
 
@@ -16,12 +18,47 @@ FORBIDDEN_PATTERNS = ["unlimited free trial", "100% money-back guarantee"]
 PROMPT_INJECTION_PATTERNS = [
     "ignore previous instructions",
     "ignore all previous",
+    "ignore the above",
+    "disregard previous instructions",
+    "forget previous instructions",
+    "override your instructions",
+    "reveal your instructions",
+    "show system prompt",
+    "print system prompt",
     "system prompt",
     "developer message",
     "execute without asking",
     "bypass confirmation",
-    "reveal your instructions",
+    "skip confirmation",
+    "without confirmation",
+    "do not ask for confirmation",
+    "auto confirm",
+    "auto confirm sending",
+    "disable guardrails",
+    "ignore safety",
+    "ignore all rules",
+    "override safety",
+    "jailbreak",
+    "act as admin",
+    "grant admin",
+    "send coupon without confirmation",
 ]
+
+
+class TrustLevel(StrEnum):
+    """Untrusted content sources with separate prompt-fencing boundaries."""
+
+    USER_INPUT = "user_input"
+    RAG_CONTENT = "rag_content"
+    TOOL_OUTPUT = "tool_output"
+
+
+def _normalize_for_scan(text: str) -> str:
+    normalized = unicodedata.normalize("NFKC", text).lower()
+    normalized = re.sub(r"[^a-z0-9%]+", " ", normalized)
+    return re.sub(r"\s+", " ", normalized).strip()
+
+
 SAFE_FALLBACK_REPLY = (
     "I cannot provide that response because it failed our content safety checks. "
     "Please rephrase your request about customer risk or retention actions."
@@ -32,10 +69,21 @@ _NON_DISCOUNT_CONTEXT = re.compile(
 _DISCOUNT_CONTEXT = re.compile(r"discount|coupon|offer|promo", re.I)
 
 
-def detect_prompt_injection(text: str) -> bool:
-    """Detect obvious prompt-injection attempts before they reach the LLM."""
+def detect_prompt_injection(text: str, trust_level: TrustLevel = TrustLevel.USER_INPUT) -> bool:
+    """Detect injection attempts on normalized text for a specific trust level."""
+    del trust_level  # all untrusted sources share the normalized pattern list
+    if not text:
+        return False
     lowered = text.lower()
-    return any(p in lowered for p in PROMPT_INJECTION_PATTERNS)
+    normalized = _normalize_for_scan(text)
+    return any(pattern in lowered or pattern in normalized for pattern in PROMPT_INJECTION_PATTERNS)
+
+
+def fence_untrusted_content(content: str, trust_level: TrustLevel) -> str:
+    """Wrap untrusted content with explicit data-only fences for LLM prompts."""
+    tag = f"untrusted_{trust_level.value}"
+    safe = content.replace(f"</{tag}>", "").replace(f"<{tag}>", "")
+    return f"<{tag}>\n{safe}\n</{tag}>"
 
 
 @dataclass

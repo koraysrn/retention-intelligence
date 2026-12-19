@@ -24,6 +24,7 @@ from typing import Any
 import pandas as pd
 
 from src.agents.idempotency import IdempotencyStore
+from src.agents.tool_validation import parse_coupon_arguments
 from src.channels.notifier import VALID_CHANNELS, ChannelNotifier
 from src.config import settings
 
@@ -360,10 +361,18 @@ def execute_tool(name: str, arguments: dict, **kwargs: Any) -> dict:
                     f"Invalid channel '{channel}'; expected one of {', '.join(VALID_CHANNELS)}."
                 ),
             }
+        parsed, errors = parse_coupon_arguments(arguments)
+        if parsed is None:
+            return {
+                "sent": 0,
+                "blocked_reason": "invalid_arguments",
+                "message": "Invalid tool arguments.",
+                "errors": errors,
+            }
         return send_coupon_to_risk_segment(
-            discount_pct=float(arguments.get("discount_pct", 15)),
-            validity_days=int(arguments.get("validity_days", 7)),
-            channel=channel,
+            discount_pct=parsed.discount_pct,
+            validity_days=parsed.validity_days,
+            channel=parsed.channel,
             notifier=kwargs.get("notifier"),
             scores=kwargs.get("scores"),
             confirm=bool(kwargs.get("confirm", False)),
