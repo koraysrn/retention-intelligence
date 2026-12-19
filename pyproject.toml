@@ -44,7 +44,7 @@ ml = [
 ml-catboost = ["catboost>=1.2.10"]
 experiment = [
     "scipy>=1.18.0",
-    "statsmodels>=0.14.6",
+    "statsmodels>=0.15.0",
 ]
 serving = [
     "fastapi>=0.141.1",
@@ -64,13 +64,13 @@ agents = [
     "langchain-anthropic>=1.6.1",
     "langchain-community>=0.4.2",
     "psycopg[binary]>=3.3.4",
-    "pgvector>=0.5.0",
+    "pgvector>=0.5.1",
 ]
 dbt = [
     # Python 3.15-compatible pins; scripts/bootstrap.sh upgrades mashumaro
     # separately because dbt-core 1.11 pins an older version that crashes.
-    "dbt-core==1.12.6",
-    "dbt-duckdb==1.11.0",
+    "dbt-core==1.12.7",
+    "dbt-duckdb==1.11.1",
 ]
 dev = [
     "pytest>=9.1.1",
