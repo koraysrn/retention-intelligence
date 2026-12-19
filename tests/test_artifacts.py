@@ -42,7 +42,7 @@ def test_tampered_artifact_is_rejected(tmp_path) -> None:
 def test_missing_checksum_or_signature_is_rejected(tmp_path) -> None:
     path = _artifact(tmp_path)
     path.chmod(0o440)
-    path.parent.chmod(0o750)
+    path.parent.chmod(0o700)
     with pytest.raises(ArtifactIntegrityError, match="missing"):
         verify_model_artifact(path)
     sign_model_artifact(path)

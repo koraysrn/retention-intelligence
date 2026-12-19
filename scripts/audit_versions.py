@@ -11,16 +11,20 @@ from __future__ import annotations
 
 import json
 import urllib.request
+from urllib.parse import urlparse
 
 USER_AGENT = "version-audit/1.0"
 
 
 def fetch_json(url: str, headers: dict | None = None) -> dict:
+    if urlparse(url).scheme != "https":
+        raise ValueError(f"Only HTTPS URLs are allowed: {url}")
     req = urllib.request.Request(
         url,
         headers={"User-Agent": USER_AGENT, **(headers or {})},
     )
-    with urllib.request.urlopen(req, timeout=30) as resp:
+    # URL scheme is validated above.
+    with urllib.request.urlopen(req, timeout=30) as resp:  # nosec B310
         return json.load(resp)
 
 

@@ -8,7 +8,7 @@ in ``inference`` and the agent loop in ``chat``.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Response
 from fastapi.responses import FileResponse
@@ -186,7 +186,7 @@ def batch_score_customer(customer_id: str, auth: dict = Depends(require_auth)) -
 @app.get("/api/predict/{customer_id}", deprecated=True)
 def predict_customer(customer_id: str, auth: dict = Depends(require_auth)) -> dict:
     """Deprecated alias for /api/batch-score; returns the stored batch score."""
-    return batch_score_customer(customer_id, auth)
+    return cast(dict[str, Any], batch_score_customer(customer_id, auth))
 
 
 @app.get("/api/customers/{customer_id}")

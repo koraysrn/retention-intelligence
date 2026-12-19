@@ -43,7 +43,7 @@ def _sidecar(model_path: Path, suffix: str) -> Path:
 def harden_artifact_permissions(model_path: Path) -> None:
     """Make the artifact read-only and remove group/world write permissions."""
     os.chmod(model_path, 0o440)
-    os.chmod(model_path.parent, 0o750)
+    os.chmod(model_path.parent, 0o700)
 
 
 def sign_model_artifact(model_path: Path | str, key: str | None = None) -> str:

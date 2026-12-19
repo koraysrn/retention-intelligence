@@ -19,12 +19,18 @@ RUN groupadd --system --gid 10001 app \
     && useradd --system --uid 10001 --gid app --home-dir /app --shell /usr/sbin/nologin app
 
 COPY pyproject.toml uv.lock README.md ./
-RUN pip install --no-cache-dir uv \
+RUN pip install --no-cache-dir --upgrade pip "setuptools>=78.1.1" \
+    && pip install --no-cache-dir uv \
     && uv sync --frozen --no-dev --extra serving --no-install-project
 
 COPY src ./src
 COPY configs ./configs
-RUN uv sync --frozen --no-dev --extra serving
+RUN uv sync --frozen --no-dev --extra serving \
+    && rm -rf /root/.cache/uv \
+        /usr/local/lib/python3.15/site-packages/pip \
+        /usr/local/lib/python3.15/site-packages/pip-*.dist-info \
+        /usr/local/bin/pip \
+        /usr/local/bin/pip3
 
 COPY --from=frontend /frontend/dist ./frontend/dist
 

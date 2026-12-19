@@ -91,7 +91,7 @@ class Settings(BaseSettings):
     medium_risk_threshold: float = 0.40
 
     # Serving / auth (prototype defaults; override in .env / secret manager)
-    serving_host: str = "0.0.0.0"
+    serving_host: str = "127.0.0.1"
     serving_port: int = 8010
     api_key: str = _DEV_ADMIN_KEY
     api_read_key: str = _DEV_READ_KEY
