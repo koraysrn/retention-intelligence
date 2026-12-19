@@ -23,6 +23,7 @@ from typing import Any
 
 import pandas as pd
 
+from src.agents.guardrails import run_tool_guardrails
 from src.agents.idempotency import IdempotencyStore
 from src.agents.pii import mask_pii_obj
 from src.agents.tool_validation import parse_coupon_arguments
@@ -401,16 +402,41 @@ def send_coupon_to_risk_segment(
 
 def execute_tool(name: str, arguments: dict, **kwargs: Any) -> dict:
     """Translate a tool name and its arguments into a concrete action."""
+    if name not in {"send_coupon_to_risk_segment", "list_risk_segments"}:
+        raise ValueError(f"Unknown tool: {name}")
+    role = str(kwargs.get("role", "admin"))
+    confirm = bool(kwargs.get("confirm", False))
+    tool_guard = run_tool_guardrails(name, arguments, role=role, confirm=confirm)
+    if not tool_guard.passed:
+        if "channel_valid" in tool_guard.reasons:
+            blocked_reason = "invalid_channel"
+            channel = str(arguments.get("channel", "email"))
+            message = f"Invalid channel '{channel}'; expected one of {', '.join(VALID_CHANNELS)}."
+        elif "tool_allowed" in tool_guard.reasons:
+            blocked_reason = "forbidden_role"
+            message = f"Role '{role}' is not allowed to call {name}."
+        else:
+            blocked_reason = "invalid_arguments"
+            message = "Invalid tool arguments."
+        if name == "send_coupon_to_risk_segment":
+            _audit(
+                {
+                    "timestamp": datetime.now(UTC).isoformat(),
+                    "actor": str(kwargs.get("actor", "system")),
+                    "role": role,
+                    "action": name,
+                    "sent": 0,
+                    "blocked_reason": blocked_reason,
+                    "guardrail_reasons": tool_guard.reasons,
+                }
+            )
+        return {
+            "sent": 0,
+            "blocked_reason": blocked_reason,
+            "message": message,
+            "guardrail_reasons": tool_guard.reasons,
+        }
     if name == "send_coupon_to_risk_segment":
-        channel = str(arguments.get("channel", "email"))
-        if channel not in VALID_CHANNELS:
-            return {
-                "sent": 0,
-                "blocked_reason": "invalid_channel",
-                "message": (
-                    f"Invalid channel '{channel}'; expected one of {', '.join(VALID_CHANNELS)}."
-                ),
-            }
         parsed, errors = parse_coupon_arguments(
             arguments,
             max_discount_pct=settings.max_discount_pct,

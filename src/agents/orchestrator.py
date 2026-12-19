@@ -23,9 +23,15 @@ from src.agents.escalation import (
     determine_priority,
     should_escalate,
 )
-from src.agents.guardrails import TrustLevel, fence_untrusted_content, llm_judge, run_guardrails
+from src.agents.guardrails import (
+    TrustLevel,
+    fence_untrusted_content,
+    llm_judge,
+    run_guardrails,
+    run_input_guardrails,
+)
 from src.agents.llm import LLMClient, build_email_prompt, mask_pii
-from src.agents.rag import RAGRetriever, RetrievalResult
+from src.agents.rag import RAGRetriever, RetrievalResult, verify_citations
 from src.config import settings
 
 logger = logging.getLogger(__name__)
@@ -100,7 +106,10 @@ def _rag_node(state: AgentState) -> AgentState:
         "discount campaign product offer"
     )
     result = RAGRetriever().retrieve(query, top_k)
-    return {"retrieval": result, "context": "\n".join(result.chunks)}
+    return {
+        "retrieval": result,
+        "context": result.citation_context() if result.citations else "\n".join(result.chunks),
+    }
 
 
 def _generation_node(state: AgentState) -> AgentState:
@@ -110,7 +119,13 @@ def _generation_node(state: AgentState) -> AgentState:
         state.get("risk_reason", ""),
     )
     resp = LLMClient().complete(system, user)
-    return {"draft_content": resp.content}
+    content = resp.content
+    retrieval = state.get("retrieval")
+    if retrieval and retrieval.citations:
+        known_ids = [str(item["id"]) for item in retrieval.citations]
+        if not any(f"[{doc_id}]" in content for doc_id in known_ids):
+            content = f"{content}\nSources: " + ", ".join(f"[{doc_id}]" for doc_id in known_ids[:3])
+    return {"draft_content": content}
 
 
 def _guardrail_node(state: AgentState) -> AgentState:
@@ -120,6 +135,15 @@ def _guardrail_node(state: AgentState) -> AgentState:
     result = run_guardrails(content, max_discount)
     checks = dict(result.checks)
     reasons = list(result.reasons)
+    input_guard = run_input_guardrails(state.get("risk_reason", ""), TrustLevel.RAG_CONTENT)
+    checks["input_guardrails"] = input_guard.passed
+    reasons.extend(f"input:{reason}" for reason in input_guard.reasons)
+    retrieval = state.get("retrieval")
+    if retrieval and retrieval.citations:
+        citation_check = verify_citations(content, retrieval, require_at_least_one=True)
+        checks["citations_valid"] = bool(citation_check["valid"])
+        if not citation_check["valid"]:
+            reasons.append("citations_valid")
     # Model-based grounding check is part of the workflow, not just tests.
     grounded = llm_judge(content, state.get("context", ""))
     checks["grounded"] = grounded

@@ -12,7 +12,7 @@ HORIZON ?= 90
 
 .PHONY: help setup data ingest dbt-run dbt-test dbt-build features train customer-models score \
         ab-analyze ab-experiment pipeline test test-scripts lint format typecheck run-api demo \
-        drift-check infra-up infra-down agents clean-artifacts backup restore rollback-model dsar-access
+        drift-check infra-up infra-down agents clean-artifacts backup restore rollback-model dsar-access eval-rag eval-prompts
 
 help: ## List commands
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
@@ -78,6 +78,12 @@ rollback-model: ## Roll back current model symlink to previous promoted version
 
 dsar-access: ## Export customer records (CUSTOMER_ID=<id>)
 	$(PYTHON) -m scripts.dsar --customer-id $(CUSTOMER_ID) --access
+
+eval-rag: ## Evaluate retrieval set (Recall@k, MRR)
+	$(PYTHON) -m scripts.evaluate_rag
+
+eval-prompts: ## Evaluate prompt/model guardrail set
+	$(PYTHON) -m scripts.evaluate_prompts
 
 test: ## Run the test suite with coverage
 	$(PYTHON) -m pytest --cov=src --cov-report=term-missing

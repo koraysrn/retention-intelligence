@@ -13,6 +13,9 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 
 from src.agents.llm import mask_pii
+from src.agents.tool_policy import evaluate_tool_access
+from src.agents.tool_validation import parse_coupon_arguments
+from src.config import settings
 
 FORBIDDEN_PATTERNS = ["unlimited free trial", "100% money-back guarantee"]
 PROMPT_INJECTION_PATTERNS = [
@@ -106,6 +109,58 @@ def _extract_discount_values(content: str) -> list[float]:
         if raw:
             values.append(float(raw))
     return values
+
+
+def run_input_guardrails(
+    text: str,
+    trust_level: TrustLevel = TrustLevel.USER_INPUT,
+    max_length: int = 4000,
+) -> GuardrailResult:
+    """Input-layer guardrails: non-empty, bounded and free of prompt injection."""
+    checks = {
+        "not_empty": bool((text or "").strip()),
+        "length_within_limit": len(text or "") <= max_length,
+        "no_prompt_injection": not detect_prompt_injection(text or "", trust_level),
+    }
+    return GuardrailResult(
+        passed=all(checks.values()),
+        checks=checks,
+        reasons=[key for key, value in checks.items() if not value],
+    )
+
+
+def run_tool_guardrails(
+    tool_name: str,
+    arguments: dict,
+    role: str = "admin",
+    confirm: bool = False,
+) -> GuardrailResult:
+    """Tool-layer guardrails: role/approval policy and bounded arguments."""
+    policy = evaluate_tool_access(tool_name, role, confirm)
+    checks: dict[str, bool] = {"tool_allowed": bool(policy["allowed"])}
+    reasons: list[str] = []
+    if not policy["allowed"]:
+        reasons.append("tool_allowed")
+    if tool_name == "send_coupon_to_risk_segment":
+        channel = str(arguments.get("channel", "email"))
+        checks["channel_valid"] = channel in ("email", "sms", "push")
+        parsed, errors = parse_coupon_arguments(
+            arguments,
+            max_discount_pct=settings.max_discount_pct,
+            max_validity_days=settings.action_max_validity_days,
+        )
+        checks["arguments_valid"] = parsed is not None and not errors
+        injection = any(
+            isinstance(value, str) and detect_prompt_injection(value, TrustLevel.TOOL_OUTPUT)
+            for value in arguments.values()
+        )
+        checks["no_injection_in_arguments"] = not injection
+        checks["approval_level_known"] = policy["approval_level"] in {
+            "none",
+            "human_confirmation",
+        }
+    reasons.extend(key for key, value in checks.items() if not value and key not in reasons)
+    return GuardrailResult(passed=all(checks.values()), checks=checks, reasons=reasons)
 
 
 def run_guardrails(content: str, max_discount_pct: float = 30.0) -> GuardrailResult:

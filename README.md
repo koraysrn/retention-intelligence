@@ -358,8 +358,8 @@ The report includes `decision_inputs` so the outcome is auditable.
 
 ### Prototype components
 
-- **RAG/agent layer:** keyword-overlap retrieval over four documents; no pgvector, embeddings, reranker, citations, or retrieval evaluation. Explicitly excluded from the default pipeline.
-- **LLM:** provider abstraction with a deterministic mock; no production prompt-evaluation pipeline.
+- **RAG/agent layer:** embedding provider and vector store abstraction with deterministic hashing embeddings, in-memory store and pgvector adapter, citation verification, retrieval and prompt evaluation sets, structured LLM output validation, role/approval tool policy and input/output/tool guardrails; full pgvector operations and reranking remain target work. It is not part of the default `make pipeline`; run explicitly with `make agents` or the evaluation targets.
+- **LLM:** provider abstraction with timeout, retry, circuit breaker, deterministic mock and committed prompt evaluation set; real third-party credentials are environment-managed.
 - **A/B outcomes:** simulated (`simulated: true`). Assignment and analysis are real.
 - **MLflow:** optional; local versioned artifacts are authoritative.
 - **Feature store:** local parquet/DuckDB; no Feast integration.
@@ -372,7 +372,7 @@ The report includes `decision_inputs` so the outcome is auditable.
 - Kafka or real-time streaming ingestion
 - Feast feature store
 - GrowthBook/Statsig
-- Real pgvector embeddings, hybrid search, reranker, citation-grounded RAG
+- Full production pgvector operations and hybrid reranker (adapter and evaluation sets exist)
 - Enterprise RBAC/SSO, secret manager, PII vault
 - True uplift modelling / Qini curves
 - Alert delivery and paging integrations (thresholds and runbooks are defined

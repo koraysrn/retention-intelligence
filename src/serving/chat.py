@@ -11,9 +11,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from src.agents.guardrails import (
     SAFE_FALLBACK_REPLY,
     TrustLevel,
-    detect_prompt_injection,
     fence_untrusted_content,
     run_guardrails,
+    run_input_guardrails,
 )
 from src.agents.llm import LLMClient, mask_pii, mock_chat_reply
 from src.serving.profiles import customer_context
@@ -141,8 +141,9 @@ def run_agent_loop(
 
 
 def handle_chat(req: ChatRequest, role: str) -> str:
-    """Validate, run the agent loop and apply output guardrails."""
-    if detect_prompt_injection(req.message, TrustLevel.USER_INPUT):
+    """Validate, run the agent loop and apply input and output guardrails."""
+    input_guard = run_input_guardrails(req.message, TrustLevel.USER_INPUT)
+    if not input_guard.passed:
         raise HTTPException(status_code=400, detail="Request blocked by prompt-injection guardrail")
     context = customer_context(req.customer_id)
     reply = run_agent_loop(

@@ -1,12 +1,16 @@
 # Agentic AI / RAG Design
 
-> **Status: prototype, not production RAG.**
-> The shipped [`src/agents/rag.py`](../src/agents/rag.py) is a deterministic
-> keyword-overlap retriever over four documents; it does **not** use pgvector,
-> embeddings, a reranker, citations or an LLM eval set. The workflow below is
-> the design target. The prototype is kept out of the default `make pipeline`;
-> run it explicitly with `make agents`. Do not describe this repository as
-> having “production RAG”.
+> **Status: prototype with production interfaces.** The shipped
+> [`src/agents/rag.py`](../src/agents/rag.py) now has an embedding provider and
+> vector store abstraction: a deterministic `HashingEmbedder` plus
+> `InMemoryVectorStore` are used locally, and `PgVectorStore` is the pgvector
+> adapter when `psycopg` and a database URL are configured. Citations,
+> retrieval/prompt evaluation sets, structured output validation, role and
+> approval tool policies and input/output/tool guardrails are implemented in
+> the prototype path. Full production pgvector operations, reranking and
+> platform SSO remain target work. See
+> [`docs/architecture.md`](architecture.md) for status labels and
+> [`docs/scripts_inventory.md`](scripts_inventory.md) for script ownership.
 
 ## Design target
 
@@ -46,26 +50,42 @@ flowchart LR
 ```mermaid
 flowchart TB
     DOC["Documents: product catalog, campaign history, brand guidelines"] --> CH["Chunking"]
-    CH --> EMB["Embedding (text-embedding-3 / bge)"]
-    EMB --> VDB["pgvector (OpenSearch alternative)"]
-    Q["Customer context query"] --> RTR["Hybrid search + reranker"]
+    CH --> EMB["Embedding (OpenAI / bge / HashingEmbedder prototype)"]
+    EMB --> VDB["pgvector (PgVectorStore adapter; InMemoryVectorStore prototype)"]
+    Q["Customer context query"] --> RTR["Hybrid search + reranker (planned)"]
     VDB --> RTR
-    RTR --> CTX["Grounding context"]
+    RTR --> CTX["Grounding context with [doc-id] citations"]
     CTX --> LLM["LLM generation (with citations)"]
+    LLM --> VER["verify_citations + structured output validation"]
 ```
 
 - **Chunking:** Semantic chunking based on the structure of product and campaign
   documents.
-- **Grounding:** Generated text is tied to the retrieved documents by citation.
-- **Reranker:** Re-ranks relevance within the first k results (cohere/bge-reranker).
+- **Embeddings:** `HashingEmbedder` gives deterministic offline behavior;
+  `OpenAIEmbedder` is wired for provider-backed embeddings.
+- **Vector store:** `InMemoryVectorStore` for tests; `PgVectorStore` uses
+  parameterized pgvector SQL when configured.
+- **Citations:** retrieved chunks carry `id`, `source`, `score`; generated
+  output must cite `[doc-id]` markers verified by `verify_citations`.
+- **Evaluation:** `configs/eval/retrieval_eval.jsonl` and
+  `configs/eval/prompt_eval.jsonl` run via `scripts/evaluate_rag.py` and
+  `scripts/evaluate_prompts.py`.
+- **Reranker:** target integration within the first k results (cohere/bge-reranker);
+  not required for the local prototype.
+- **Structured output:** `src/agents/structured_output.py` validates JSON
+  responses with a strict Pydantic model and citation id allow-list.
 
 ## 4. Guardrail Layers
 
-1. **Deterministic rules:** PII regex scanning, forbidden words/tone, brand
-   rules, discount limit checks.
-2. **Model-based validation:** LLM-as-judge; consistency of generated text with
-   context and hallucination checks.
-3. **KVKK/GDPR:** PII is never sent to the LLM raw; it is masked first.
+1. **Input layer:** `run_input_guardrails` checks non-empty/length limits and
+   prompt-injection patterns on normalized text before the LLM sees it.
+2. **Output layer:** `run_guardrails` checks PII, forbidden phrases, discount
+   limits and prompt injection; citations are verified against retrieved chunk
+   ids with `verify_citations`.
+3. **Tool layer:** `run_tool_guardrails` and `src/agents/tool_policy.py` enforce
+   role permissions (`admin` vs `read`), approval levels (`human_confirmation`
+   for coupon sends), bounded Pydantic arguments and injection scanning.
+4. **KVKK/GDPR:** PII is never sent to the LLM raw; it is masked first.
    Automated-decision notification and the right to erasure are supported.
 
 ## 5. Escalation Rules
