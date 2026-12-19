@@ -111,10 +111,7 @@ def main() -> None:
         "as_of_date": as_of.isoformat(),
         "horizon_days": int(args.horizon_days),
     }
-    (settings.artifacts_dir).mkdir(parents=True, exist_ok=True)
-    (settings.artifacts_dir / "feature_schema.json").write_text(
-        json.dumps(schema, indent=2), encoding="utf-8"
-    )
+    (args.out / "feature_schema.json").write_text(json.dumps(schema, indent=2), encoding="utf-8")
 
     logger.info("Files written under %s", args.out)
     logger.info("Churn distribution: %s", metadata["churn_distribution"])

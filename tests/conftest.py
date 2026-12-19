@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -30,3 +32,52 @@ def _isolate_idempotency_store(tmp_path, monkeypatch):
     monkeypatch.setattr(actions, "_IDEMPOTENCY_STORE", None)
     yield
     monkeypatch.setattr(actions, "_IDEMPOTENCY_STORE", None)
+
+
+@pytest.fixture(scope="session")
+def minimal_pipeline(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
+    """Build a minimal feature + model artifact pipeline under tmp_path."""
+    base = tmp_path_factory.mktemp("minimal_pipeline")
+    features_dir = base / "processed"
+    model_dir = base / "model"
+    env = {**os.environ, "PYTHONPATH": str(PROJECT_ROOT)}
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "scripts.build_features",
+            "--out",
+            str(features_dir),
+            "--horizon-days",
+            "90",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "scripts.train_ensemble",
+            "--data",
+            str(features_dir / "training_set.parquet"),
+            "--out",
+            str(model_dir),
+            "--n-splits",
+            "2",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    return {
+        "features_dir": features_dir,
+        "model_dir": model_dir,
+        "metrics": model_dir / "metrics.json",
+        "serving_config": model_dir / "serving_config.json",
+        "training_set": features_dir / "training_set.parquet",
+        "feature_schema": features_dir / "feature_schema.json",
+    }
