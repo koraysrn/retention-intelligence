@@ -336,7 +336,8 @@ The report includes `decision_inputs` so the outcome is auditable.
 | [`docs/data_dictionary.md`](docs/data_dictionary.md) | Schema, provenance, and data limitations |
 | [`docs/model_card.md`](docs/model_card.md) | Intended use, out-of-scope use, segments, ethics, retraining |
 | [`docs/ab_test_design.md`](docs/ab_test_design.md) | Assignment, CUPED, sequential testing, decision rule |
-| [`docs/architecture.md`](docs/architecture.md) | System architecture |
+| [`docs/architecture.md`](docs/architecture.md) | System architecture and component status matrix |
+| [`docs/monitoring_plan.md`](docs/monitoring_plan.md) | Alert thresholds, signals and response runbooks |
 | [`docs/agentic_ai_design.md`](docs/agentic_ai_design.md) | Agent/RAG design prototype |
 | [`docs/adr/`](docs/adr/) | Architecture decision records |
 
@@ -363,7 +364,9 @@ The report includes `decision_inputs` so the outcome is auditable.
 - Real pgvector embeddings, hybrid search, reranker, citation-grounded RAG
 - Enterprise RBAC/SSO, secret manager, PII vault
 - True uplift modelling / Qini curves
-- Production alerting and on-call runbooks
+- Alert delivery and paging integrations (thresholds and runbooks are defined
+  in `configs/alerts.yaml` and `docs/monitoring_plan.md`, metrics are exposed
+  at `/metrics`)
 
 ### Data limitations
 

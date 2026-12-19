@@ -1,0 +1,38 @@
+# Alert definitions for the retention-intelligence serving stack.
+# The alert expressions below are the contract for production monitoring
+# systems; the local prototype exposes raw metrics at GET /metrics.
+alerts:
+  - id: api_error_rate_high
+    signal: api_requests_total
+    condition: "ratio of status>=500 requests to all requests > 0.02 over 5 minutes"
+    severity: critical
+    owner: platform-oncall
+    runbook: docs/monitoring_plan.md#1-api-error-rate
+
+  - id: model_score_distribution_drift
+    signal: scores.parquet churn_probability distribution vs training reference
+    condition: "PSI > 0.2 or mean score shift > 0.10 over 24 hours"
+    severity: warning
+    owner: ml-oncall
+    runbook: docs/monitoring_plan.md#2-model-score-and-drift
+
+  - id: action_send_rate_or_budget
+    signal: action_audit.jsonl sent counts and budget_limit
+    condition: "daily sent > 2x baseline or 80% of hourly budget consumed"
+    severity: warning
+    owner: growth-ops
+    runbook: docs/monitoring_plan.md#3-action-sends-and-budget
+
+  - id: data_freshness_stale
+    signal: data/processed/customer_features.parquet and scores.parquet mtime
+    condition: "latest artifact age > 26 hours"
+    severity: critical
+    owner: data-oncall
+    runbook: docs/monitoring_plan.md#4-data-freshness
+
+  - id: batch_job_failed
+    signal: batch scoring / training job exit status
+    condition: "non-zero exit or no successful run in the last schedule window"
+    severity: critical
+    owner: platform-oncall
+    runbook: docs/monitoring_plan.md#5-batch-job-failure

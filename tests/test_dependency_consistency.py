@@ -31,6 +31,20 @@ def test_environment_yml_delegates_versions_to_pyproject() -> None:
     assert "dbt" not in env_yaml
 
 
+def test_alerts_config_covers_required_signals() -> None:
+    import yaml
+
+    alerts = yaml.safe_load((ROOT / "configs" / "alerts.yaml").read_text(encoding="utf-8"))
+    ids = {alert["id"] for alert in alerts["alerts"]}
+    assert {
+        "api_error_rate_high",
+        "model_score_distribution_drift",
+        "action_send_rate_or_budget",
+        "data_freshness_stale",
+        "batch_job_failed",
+    }.issubset(ids)
+
+
 def test_ci_installs_from_lock_file() -> None:
     workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     assert "uv sync --frozen" in workflow
