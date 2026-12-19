@@ -19,7 +19,7 @@ import pandas as pd
 from fastapi import Cookie, Depends, FastAPI, Header, HTTPException, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 from src.agents.guardrails import (
     SAFE_FALLBACK_REPLY,
@@ -37,6 +37,7 @@ from src.serving.batch_score import (
     load_serving_config,
 )
 from src.serving.middleware import HardeningMiddleware, configure_cors, parse_cors_origins
+from src.serving.validation import validate_feature_payload
 
 logger = logging.getLogger(__name__)
 
@@ -235,8 +236,15 @@ def get_serving_config() -> dict:
 
 
 class CustomerRequest(BaseModel):
-    customer_id: str
-    features: dict[str, Any]
+    model_config = ConfigDict(extra="forbid")
+
+    customer_id: str = Field(min_length=1, max_length=128)
+    features: dict[str, Any] = Field(
+        description=(
+            "Feature map bound to serving_config.json feature_schema. Missing or "
+            "unknown columns, wrong types, nulls, NaN and infinity return 422."
+        )
+    )
     model_version: str | None = None
 
 
@@ -317,12 +325,9 @@ def predict(req: CustomerRequest) -> RiskResponse:
     """Compute instantaneous churn probability using the serving config contract."""
     config = get_serving_config()
     schema = list(config.get("feature_schema") or [])
-    missing = [column for column in schema if column not in req.features]
-    if missing:
-        raise HTTPException(
-            status_code=422,
-            detail={"message": "Missing required feature columns", "missing": missing},
-        )
+    errors = validate_feature_payload(req.features, schema)
+    if errors:
+        raise HTTPException(status_code=422, detail={"errors": errors})
     model_version = str(config.get("model_version", "unknown"))
     if req.model_version is not None and req.model_version != model_version:
         raise HTTPException(
