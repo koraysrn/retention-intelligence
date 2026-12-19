@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "churn-reengagement-platform"
-version = "0.1.0"
+version = "0.2.0"
 description = "Enterprise churn prediction, A/B experiment platform and Agentic AI/RAG re-engagement system"
 readme = "README.md"
 # The reference/CI environment is Python 3.15 (see environment.yml), but the

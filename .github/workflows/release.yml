@@ -1,0 +1,69 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Publish Release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.15"
+      - name: Validate tag against version files and changelog
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          python - "$TAG" <<'PY'
+          import json
+          import pathlib
+          import re
+          import sys
+          import tomllib
+
+          tag = sys.argv[1]
+          version = pathlib.Path("src/version.py").read_text(encoding="utf-8")
+          match = re.search(r'__version__ = "([^"]+)"', version)
+          assert match and match.group(1) == tag, f"src/version.py does not match tag {tag}"
+          pyproject = tomllib.loads(pathlib.Path("pyproject.toml").read_text(encoding="utf-8"))
+          assert pyproject["project"]["version"] == tag, "pyproject.toml does not match tag"
+          package = json.loads(pathlib.Path("frontend/package.json").read_text(encoding="utf-8"))
+          assert package["version"] == tag, "frontend/package.json does not match tag"
+          changelog = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
+          assert f"## [{tag}]" in changelog, "CHANGELOG.md has no section for this tag"
+          print(f"Tag v{tag} matches version files and CHANGELOG.md")
+          PY
+      - name: Generate release notes from commits and merged pull requests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          PREV_TAG=$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || true)
+          gh pr list --state merged --base main --limit 100 --json number,title,mergedAt > prs.json || true
+          python -m scripts.release_notes \
+            --from-tag "${PREV_TAG}" \
+            --to-ref "${GITHUB_REF_NAME}" \
+            --version "${GITHUB_REF_NAME}" \
+            --pr-json prs.json \
+            --out release-notes.md
+          cat release-notes.md
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release edit "${GITHUB_REF_NAME}" --notes-file release-notes.md
+          else
+            gh release create "${GITHUB_REF_NAME}" --title "Release ${GITHUB_REF_NAME}" --notes-file release-notes.md
+          fi
