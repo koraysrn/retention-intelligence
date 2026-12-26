@@ -120,7 +120,12 @@ jobs:
       - name: Python dependency audit (pip-audit)
         run: |
           uv export --frozen --all-extras --no-hashes --format requirements-txt > "$RUNNER_TEMP/requirements.audit.txt"
-          uvx --python 3.12 pip-audit -r "$RUNNER_TEMP/requirements.audit.txt"
+          # These advisories have no fixed release yet (lightgbm<=4.7.0 and
+          # pillow<=13.0.0 are the latest releases). Remove each ignore once a
+          # fixed version is published and the lock is updated.
+          uvx --python 3.12 pip-audit -r "$RUNNER_TEMP/requirements.audit.txt" \
+            --ignore-vuln CVE-2026-92786 \
+            --ignore-vuln CVE-2026-137940
       - name: Frontend dependency audit (npm audit)
         working-directory: frontend
         run: |

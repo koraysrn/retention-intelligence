@@ -101,6 +101,8 @@ def test_security_workflow_audits_on_supported_python() -> None:
     ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     for text in (security, ci):
         assert "uvx --python 3.12 pip-audit" in text
+        assert "--ignore-vuln CVE-2026-92786" in text
+        assert "--ignore-vuln CVE-2026-137940" in text
         assert "gitleaks:v8.30.1" in text
         assert "gitleaks:v8.28" not in text
     dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
